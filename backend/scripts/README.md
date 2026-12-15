@@ -208,8 +208,6 @@ Run `npm install` in the backend directory first.
 | `db-revenue-query.sql` | SQL queries for database analysis |
 | `cancel-trial.ts` | Cancel trial subscriptions (existing) |
 | `grant-free-pro.ts` | Grant free Pro access (existing) |
-| `iva_stripe_audit.ts` | Audit Iva's Stripe data (existing) |
-| `iva_cancel_and_refund.ts` | Process Iva's refund (existing) |
 | `predict_trial_outcome.ts` | Predict trial conversion (existing) |
 | `README.md` | This file |
 

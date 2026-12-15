@@ -1,6 +1,6 @@
 /**
  * Grant Free Pro Access Script
- * For offering complimentary Pro access (like the 3-month offer to Iva)
+ * For offering complimentary Pro access
  * Run with: npx tsx backend/scripts/grant-free-pro.ts <email> <months>
  */
 
@@ -91,7 +91,7 @@ if (args.length !== 2) {
   console.log('Usage: npx tsx backend/scripts/grant-free-pro.ts <email> <months>');
   console.log('');
   console.log('Example:');
-  console.log('  npx tsx backend/scripts/grant-free-pro.ts iva@clarion.agency 3');
+  console.log('  npx tsx backend/scripts/grant-free-pro.ts customer@example.com 3');
   console.log('  npx tsx backend/scripts/grant-free-pro.ts user@example.com 1');
   process.exit(1);
 }

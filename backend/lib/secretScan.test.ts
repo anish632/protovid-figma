@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-// The repository is public. In 2026 a live Neon connection string and Stripe
-// secrets were committed in docs and stayed readable in history. Credentials
-// belong in Vercel environment variables only.
+// The repository is public. In 2026 a live Neon connection string, Stripe
+// secrets and customers' email addresses were committed and stayed readable in
+// history. Credentials belong in Vercel environment variables; customer
+// addresses belong in script arguments or env vars, never in source.
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 
 const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
@@ -17,18 +18,37 @@ const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
   ['Resend API key', /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}/],
 ];
 
-test('no tracked file contains a live credential', () => {
-  const files = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// Placeholder domains and ProtoVid's own addresses are fine to commit.
+const ALLOWED_EMAIL_DOMAIN = /@(?:example\.(?:com|org)|company\.com|your-domain\.com|protovid\.(?:app|local)|dasgroupllc\.com|anthropic\.com|users\.noreply\.github\.com)$/i;
+
+function trackedTextFiles(): Array<{ file: string; lines: string[] }> {
+  return execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
     .split('\n')
-    .filter(file => file && !/(^|\/)package-lock\.json$|\.(png|jpg|jpeg|gif|mp4|webm|zip|ico|woff2?)$/i.test(file));
+    .filter(file => file && !/(^|\/)package-lock\.json$|\.(png|jpg|jpeg|gif|mp4|webm|zip|ico|woff2?)$/i.test(file))
+    .filter(file => fs.existsSync(path.join(repoRoot, file)))
+    .map(file => ({ file, lines: fs.readFileSync(path.join(repoRoot, file), 'utf8').split('\n') }));
+}
+
+test('no tracked file contains a live credential', () => {
   const findings: string[] = [];
-  for (const file of files) {
-    const fullPath = path.join(repoRoot, file);
-    if (!fs.existsSync(fullPath)) continue;
-    const lines = fs.readFileSync(fullPath, 'utf8').split('\n');
+  for (const { file, lines } of trackedTextFiles()) {
     lines.forEach((line, index) => {
       for (const [label, pattern] of CREDENTIAL_PATTERNS) {
         if (pattern.test(line)) findings.push(`${file}:${index + 1} ${label}`);
+      }
+    });
+  }
+  assert.deepEqual(findings, []);
+});
+
+test('no tracked file contains a real person\'s email address', () => {
+  const findings: string[] = [];
+  for (const { file, lines } of trackedTextFiles()) {
+    lines.forEach((line, index) => {
+      for (const [address] of line.matchAll(EMAIL)) {
+        // Report the domain only, so a failing run does not repeat the address.
+        if (!ALLOWED_EMAIL_DOMAIN.test(address)) findings.push(`${file}:${index + 1} …@${address.split('@')[1]}`);
       }
     });
   }

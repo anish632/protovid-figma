@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     const processingTime = Date.now() - startTime;
     const videoSizeMB = mp4Data.length / (1024 * 1024);
 
-    // Track export usage (especially for monitored users like Iva)
+    // Track export usage (with extra monitoring for PROTOVID_MONITORED_EMAILS)
     await trackExportUsage(userEmail, {
       videoSizeMB: Math.round(videoSizeMB * 100) / 100, // Round to 2 decimals
       processingTimeMs: processingTime,

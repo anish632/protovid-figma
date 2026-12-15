@@ -1,14 +1,20 @@
 /**
  * Usage Monitoring for ProtoVid Exports
- * Tracks high-volume users like Iva to monitor infrastructure costs
+ * Adds cost monitoring for specific high-volume accounts.
  */
 
 import { recordEvent } from './events';
 
-// High-priority users to monitor for usage spikes
-const MONITORED_USERS = [
-  'iva@clarion.agency'  // Free 3-month Pro access
-];
+// Accounts to monitor for usage spikes, as a comma-separated list in
+// PROTOVID_MONITORED_EMAILS. Kept out of source: this repository is public.
+const MONITORED_USERS = (process.env.PROTOVID_MONITORED_EMAILS || '')
+  .split(',')
+  .map(email => email.trim().toLowerCase())
+  .filter(Boolean);
+
+export function getMonitoredUsers(): string[] {
+  return [...MONITORED_USERS];
+}
 
 // Usage thresholds for alerts
 const USAGE_THRESHOLDS = {
