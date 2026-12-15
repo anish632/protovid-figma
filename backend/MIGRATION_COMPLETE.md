@@ -42,11 +42,11 @@
 
 1. **Add NEON_DATABASE_URL to Vercel**
    - Go to Vercel project settings → Environment Variables
-   - Add: `NEON_DATABASE_URL=postgresql://neondb_owner:npg_Eekbuc84GiTW@ep-fragrant-dawn-ai5pgip6-pooler.c-4.us-east-1.aws.neon.tech/neondb?sslmode=require`
+   - Add: `NEON_DATABASE_URL=<your-neon-connection-string>`
 
 2. **Deploy to Vercel**
-   - `vercel --prod`
-   - Or: Git push triggers auto-deploy
+   - Merge to `main` (see VERCEL_DEPLOYMENT.md)
+   - Production deploys from git only
 
 3. **Verify**
    - Test license validation with email
