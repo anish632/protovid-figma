@@ -11,7 +11,8 @@ import test from 'node:test';
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 
 const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
-  ['Postgres URL with a password', /postgres(?:ql)?:\/\/[^:\s/]+:(?!\*|<|\$\{|password|pass@)[^@\s]{6,}@/i],
+  // Only exact placeholders are exempt; a real password such as password123 is not.
+  ['Postgres URL with a password', /postgres(?:ql)?:\/\/[^:\s/]+:(?!\*+@|<[^>@]*>@|\$\{[^}@]*\}@|password@|\.\.\.@)[^@\s]{6,}@/i],
   ['Neon password', /\bnpg_[A-Za-z0-9]{10,}/],
   ['Stripe secret or restricted key', /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}/],
   ['Stripe webhook secret', /\bwhsec_[A-Za-z0-9]{20,}/],
@@ -19,13 +20,14 @@ const CREDENTIAL_PATTERNS: Array<[string, RegExp]> = [
 ];
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
-// Placeholder domains and ProtoVid's own addresses are fine to commit.
-const ALLOWED_EMAIL_DOMAIN = /@(?:example\.(?:com|org)|company\.com|your-domain\.com|protovid\.(?:app|local)|dasgroupllc\.com|anthropic\.com|users\.noreply\.github\.com)$/i;
+// Reserved example domains, plus specific product and placeholder addresses.
+const ALLOWED_EMAIL_DOMAIN = /@(?:example\.(?:com|org|net)|your-domain\.com)$/i;
+const ALLOWED_EMAILS = new Set(['support@protovid.app', 'anonymous@protovid.local', 'you@company.com', 'client@company.com']);
 
 function trackedTextFiles(): Array<{ file: string; lines: string[] }> {
   return execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
     .split('\n')
-    .filter(file => file && !/(^|\/)package-lock\.json$|\.(png|jpg|jpeg|gif|mp4|webm|zip|ico|woff2?)$/i.test(file))
+    .filter(file => file && !/\.(png|jpg|jpeg|gif|mp4|webm|zip|ico|woff2?)$/i.test(file))
     .filter(file => fs.existsSync(path.join(repoRoot, file)))
     .map(file => ({ file, lines: fs.readFileSync(path.join(repoRoot, file), 'utf8').split('\n') }));
 }
@@ -44,11 +46,12 @@ test('no tracked file contains a live credential', () => {
 
 test('no tracked file contains a real person\'s email address', () => {
   const findings: string[] = [];
-  for (const { file, lines } of trackedTextFiles()) {
+  // Lockfiles list third-party package maintainers' public contacts.
+  for (const { file, lines } of trackedTextFiles().filter(({ file }) => !file.endsWith('package-lock.json'))) {
     lines.forEach((line, index) => {
       for (const [address] of line.matchAll(EMAIL)) {
         // Report the domain only, so a failing run does not repeat the address.
-        if (!ALLOWED_EMAIL_DOMAIN.test(address)) findings.push(`${file}:${index + 1} …@${address.split('@')[1]}`);
+        if (!ALLOWED_EMAIL_DOMAIN.test(address) && !ALLOWED_EMAILS.has(address.toLowerCase())) findings.push(`${file}:${index + 1} …@${address.split('@')[1]}`);
       }
     });
   }

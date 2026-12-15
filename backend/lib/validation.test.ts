@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { trackingRequestSchema } from './validation.js';
+import { SERVER_EVENT_TYPES } from './analyticsEvents.js';
 
 const redesignTrackingEvents = [
   'setup_example_selected',
@@ -25,14 +26,10 @@ const redesignTrackingEvents = [
   'review_invite_native_share_completed',
   'review_invite_native_share_failed',
   'review_invite_email_clicked',
-  'share_page_viewed',
   'review_feedback_positive',
   'review_feedback_not_yet',
   'path_selection_prompted',
   'prototype_path_auto_selected',
-  'review_room_opened',
-  'review_comment_created',
-  'review_status_updated',
   'export_ready',
   'payload_preflight_started',
   'payload_preflight_failed',
@@ -67,4 +64,11 @@ test('tracking schema still rejects arbitrary event names', () => {
     eventType: 'arbitrary_unapproved_event',
     pluginVersion: '1.3.4',
   }));
+});
+
+test('tracking schema rejects events only the backend may record', () => {
+  // Otherwise any client could fabricate checkouts, payments or review activity.
+  for (const eventType of SERVER_EVENT_TYPES) {
+    assert.equal(trackingRequestSchema.safeParse({ eventType, metadata: {} }).success, false, eventType);
+  }
 });

@@ -57,12 +57,14 @@ export default function AttributionTracker() {
     const updatedAt = Object.keys(current).length ? Date.now() : fresh ? stored.updatedAt : Date.now();
     try { localStorage.setItem(ATTRIBUTION_KEY, JSON.stringify({ first, last, updatedAt })); } catch { /* Attribution is optional. */ }
 
-    const eventId = `web_page_view:${actor}:${url.pathname}:${Date.now()}`;
+    // Review-link IDs are bearer tokens for private videos; never store them.
+    const page = (url.pathname.startsWith('/share/') ? '/share/:id' : url.pathname).slice(0, 160);
+    const eventId = `web_page_view:${actor}:${page}:${Date.now()}`;
     const pageType = url.pathname.startsWith('/guides/examples/') ? 'example_guide' : 'website';
     void fetch('/api/track', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify({ eventType: 'web_page_viewed', metadata: {
-        anonymousId: actor, page: url.pathname.slice(0, 160), page_type: pageType, event_id: eventId,
+        anonymousId: actor, page, page_type: pageType, event_id: eventId,
         ...Object.fromEntries(Object.entries(first).map(([key, value]) => [`first_${key}`, value])),
         ...Object.fromEntries(Object.entries(last).map(([key, value]) => [`last_${key}`, value])),
       } }),
@@ -87,7 +89,7 @@ export default function AttributionTracker() {
       void fetch('/api/track', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
         body: JSON.stringify({ eventType: 'guide_example_cta_clicked', metadata: {
-          anonymousId: actor, page: url.pathname.slice(0, 160),
+          anonymousId: actor, page,
           cta_id: anchor.dataset.growthCta?.slice(0, 80) || 'unknown',
           destination: destination.pathname.slice(0, 160),
           event_id: `guide_cta:${actor}:${crypto.randomUUID()}`,

@@ -14,3 +14,7 @@ test('preserves legacy unencoded header values', () => {
 test('rejects malformed encoded values instead of storing the transport string', () => {
   assert.equal(decodeShareHeaderValue('utf8:%E0%A4%A'), null);
 });
+
+test('drops NUL characters that Postgres text columns reject', () => {
+  assert.equal(decodeShareHeaderValue('utf8:%00Home%00'), 'Home');
+});

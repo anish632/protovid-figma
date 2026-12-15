@@ -2,7 +2,8 @@
 export function decodeShareHeaderValue(value: string | null): string | null {
   if (value === null || !value.startsWith('utf8:')) return value;
   try {
-    return decodeURIComponent(value.slice('utf8:'.length));
+    // Postgres text cannot hold NUL, so a decoded %00 would fail the whole share.
+    return decodeURIComponent(value.slice('utf8:'.length)).replace(/\u0000/g, '');
   } catch {
     return null;
   }
