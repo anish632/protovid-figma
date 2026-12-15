@@ -1,10 +1,7 @@
-import fs from 'node:fs';
+import { loadEnv } from './loadEnv.mjs';
 import { syncBillingRecovery } from '../lib/billingRecovery';
 import { buildEntitlementResponse } from '../lib/entitlement';
-for (const line of fs.readFileSync('.env.billing-recovery.local', 'utf8').split(/\r?\n/)) {
-  const match = line.match(/^([A-Z_0-9]+)=(.*)$/);
-  if (match) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '').replace(/\\n/g, '\n').trim();
-}
+loadEnv();
 // Usage: npx tsx scripts/sync-billing-recovery.ts <email> [email...]
 async function main() {
   const emails = process.argv.slice(2);

@@ -4,26 +4,25 @@ This directory contains scripts for analyzing ProtoVid's actual revenue, usage, 
 
 ## Quick Start
 
-### 1. Set up your environment
+### 1. Pull credentials from Vercel
 
-Create a `.env` file in the `backend` directory with your credentials:
+Vercel's production environment is the only source of credentials. Every
+script loads `backend/.env.production.local` through `scripts/loadEnv.mjs`:
 
 ```bash
-cd /Users/anishdas/Apps\ Portfolio/Apps-ZMore/protovid-figma/backend
-
-# Create .env file
-cat > .env << 'EOF'
-STRIPE_SECRET_KEY=sk_live_... OR sk_test_...
-NEON_DATABASE_URL=postgresql://...@.../neondb?sslmode=require
-PROTOVID_ADMIN_KEY=your-secret-admin-key
-NEXT_PUBLIC_APP_URL=https://protovid.dasgroupllc.com
-EOF
+cd backend
+vercel env pull .env.production.local --environment=production
 ```
+
+Re-run the pull after changing or rotating anything in Vercel. Don't hand-edit
+or keep other copies: older copies drifted (two said the free limit was 3 while
+production used 1). `ENV_FILE=<path>` points a script at a different file, and
+variables already set in your shell take precedence.
 
 ### 2. Install dependencies
 
 ```bash
-cd /Users/anishdas/Apps\ Portfolio/Apps-ZMore/protovid-figma/backend
+cd backend
 npm install
 ```
 
@@ -183,11 +182,9 @@ include customer identities or infer Figma installs/activations.
 
 ## Troubleshooting
 
-### "STRIPE_SECRET_KEY not found"
-Make sure you have a `.env` file in the `backend` directory with your Stripe key.
-
-### "NEON_DATABASE_URL not found"
-Your database URL might be in a parent directory. The script checks multiple locations.
+### ".env.production.local is missing", or a credential is rejected
+Pull the current production environment again:
+`cd backend && vercel env pull .env.production.local --environment=production`.
 
 ### "Permission denied"
 Make sure the script has execute permissions:

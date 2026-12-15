@@ -1,10 +1,7 @@
-import fs from 'node:fs';
+import { loadEnv } from './loadEnv.mjs';
 import assert from 'node:assert/strict';
-const env = {};
-for (const line of fs.readFileSync('.env.billing-recovery.local', 'utf8').split(/\r?\n/)) {
-  const match = line.match(/^([A-Z_0-9]+)=(.*)$/);
-  if (match) env[match[1]] = match[2].replace(/^['"]|['"]$/g, '').replace(/\\n/g, '\n').trim();
-}
+loadEnv();
+const env = process.env;
 const origin = 'https://protovid.dasgroupllc.com';
 const account = await fetch(`${origin}/account`);
 assert.equal(account.status, 200);

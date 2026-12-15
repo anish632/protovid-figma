@@ -1,10 +1,8 @@
 import fs from 'node:fs';
 import Stripe from 'stripe';
 import { neon } from '@neondatabase/serverless';
-for (const line of fs.readFileSync(process.env.BILLING_ENV_FILE || '.env.production', 'utf8').split(/\r?\n/)) {
-  const match = line.match(/^([A-Z_0-9]+)=(.*)$/);
-  if (match) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '').replace(/\\n/g, '\n').trim();
-}
+import { loadEnv } from './loadEnv.mjs';
+loadEnv();
 const sql = neon(process.env.NEON_DATABASE_URL);
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: '2026-01-28.clover' });
 if (process.argv.includes('--migrate')) {

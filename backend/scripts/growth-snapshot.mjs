@@ -4,11 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { neon } from '@neondatabase/serverless';
 import Stripe from 'stripe';
+import { loadEnv } from './loadEnv.mjs';
 
-for (const line of fs.readFileSync(process.env.GROWTH_ENV_FILE || '.env.production', 'utf8').split(/\r?\n/)) {
-  const match = line.match(/^([A-Z_0-9]+)=(.*)$/);
-  if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '').replace(/\\n/g, '\n').trim();
-}
+loadEnv();
 const asOf = new Date();
 const output = path.resolve(process.argv[2] || `../analysis/${asOf.toISOString().slice(0, 10)}-usage`);
 fs.mkdirSync(output, { recursive: true });
