@@ -251,7 +251,7 @@ deploy separately.
 - **`SERVER_EVENT_TYPES`** are recorded directly by the backend.
 - **Type checking:** the plugin imports this file, so `trackEvent`, `trackUiEvent` and `recordEvent` only accept registered names. Add new events here first.
 - **Server-only events are rejected from clients.** Checkout, billing, subscription, trial, transcode and review-room lifecycle events are recorded only by the backend; `/api/track` refuses them so they cannot be fabricated.
-- **Review-link IDs are not stored.** Website page views on `/share/<id>` record the page as `/share/:id`. Rows from earlier deploys may still contain IDs.
+- **Website page views don't store review-link IDs.** A view of `/share/<id>` records the page as `/share/:id`; earlier rows may still contain IDs. Server-recorded share and review-room events still carry the share ID, which is needed to join them.
 
 From plugin 1.3.30, every UI event goes through the sandbox's `trackEvent`, which
 builds the payload. The UI then delivers it. Before, most UI events built their
