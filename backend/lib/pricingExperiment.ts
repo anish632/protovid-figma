@@ -7,8 +7,9 @@ import {
   PRO_PRICE_YEARLY_CENTS,
   PRO_PRICE_YEARLY_DISPLAY,
 } from './plans';
+import { PROJECT_PASS, STUDIO, type CheckoutPlan } from './planCatalog';
 
-export type BillingPlan = 'monthly' | 'yearly' | 'large_export';
+export type BillingPlan = CheckoutPlan;
 export type PricingVariantId = 'studio_monthly' | 'studio_yearly';
 export type OneTimeOfferId = 'large_flow_pass';
 export type OfferExperimentVariant = 'pro_first' | 'project_pass_first';
@@ -28,8 +29,8 @@ export interface PricingVariant {
 }
 
 export const STUDIO_MONTHLY: PricingVariant = {
-  id: 'studio_monthly',
-  plan: 'monthly',
+  id: STUDIO.monthly.variantId,
+  plan: STUDIO.monthly.checkoutPlan,
   label: PRO_PRICE_MONTHLY_DISPLAY,
   amountCents: PRO_PRICE_MONTHLY_CENTS,
   currency: 'usd',
@@ -37,8 +38,8 @@ export const STUDIO_MONTHLY: PricingVariant = {
 };
 
 export const STUDIO_YEARLY: PricingVariant = {
-  id: 'studio_yearly',
-  plan: 'yearly',
+  id: STUDIO.yearly.variantId,
+  plan: STUDIO.yearly.checkoutPlan,
   label: PRO_PRICE_YEARLY_DISPLAY,
   amountCents: PRO_PRICE_YEARLY_CENTS,
   currency: 'usd',
@@ -56,8 +57,8 @@ export interface OneTimeOffer {
 }
 
 export const LARGE_FLOW_PASS: OneTimeOffer = {
-  id: 'large_flow_pass',
-  plan: 'large_export',
+  id: PROJECT_PASS.variantId,
+  plan: PROJECT_PASS.checkoutPlan,
   label: LARGE_FLOW_PASS_DISPLAY,
   amountCents: LARGE_FLOW_PASS_CENTS,
   currency: 'usd',

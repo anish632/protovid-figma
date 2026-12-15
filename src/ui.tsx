@@ -53,6 +53,7 @@ import {
   type CheckoutAbandonReason,
 } from './uiComponents';
 import type { TrackedEventType } from '../backend/lib/analyticsEvents';
+import type { PROJECT_PASS, STUDIO } from '../backend/lib/planCatalog';
 import {
   FREE_RESOLUTION,
   LARGE_FLOW_PASS_ACCESS_DAYS,
@@ -174,7 +175,7 @@ interface FlowAnalysis {
 const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 import { PLUGIN_VERSION } from './version';
 type UpgradeSource = 'upsell_card' | 'free_limit_paywall' | 'large_flow_pass';
-type CheckoutPlan = 'monthly' | 'large_export';
+type CheckoutPlan = typeof PROJECT_PASS.checkoutPlan | typeof STUDIO.monthly.checkoutPlan;
 const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
 
 type AnalyticsPayload = {
