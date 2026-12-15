@@ -203,6 +203,7 @@ export async function GET(request: NextRequest) {
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'review_prompt_clicked') as review_prompt_clicked_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'review_feedback_positive') as review_feedback_positive_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'review_feedback_not_yet') as review_feedback_not_yet_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'share_delivery_cta_viewed') as share_delivery_cta_viewed_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'share_link_requested') as share_link_requested_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'share_link_created') as share_link_created_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'share_link_copied') as share_link_copied_users,
@@ -250,8 +251,29 @@ export async function GET(request: NextRequest) {
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'subscription_cancellation_scheduled') as subscription_cancellation_scheduled_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'trial_started') as trial_started_users,
         COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'trial_converted') as trial_converted_users,
-        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'trial_ending_soon') as trial_ending_soon_users
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'trial_ending_soon') as trial_ending_soon_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'entitlement_error') as entitlement_error_users,
+        COUNT(*) FILTER (WHERE event_type = 'entitlement_error') as entitlement_error_events,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'checkout_cancelled') as checkout_cancelled_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'checkout_abandon_prompt_shown') as checkout_abandon_prompt_shown_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'checkout_abandon_reason') as checkout_abandon_reason_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'export_setup_idle') as export_setup_idle_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'setup_frames_autoconnect_requested') as setup_autoconnect_requested_users,
+        COUNT(DISTINCT actor_id) FILTER (WHERE event_type = 'setup_frames_autoconnected') as setup_autoconnected_users
       FROM recent
+    `;
+
+    // Self-reported reasons for checkouts that returned without payment.
+    const checkoutAbandonReasons = await sql`
+      SELECT
+        COALESCE(metadata::jsonb->>'reason', 'unknown') as reason,
+        COALESCE(metadata::jsonb->>'plan', 'unknown') as plan,
+        COUNT(*) as responses,
+        COUNT(DISTINCT NULLIF(metadata::jsonb->>'anonymousId', '')) as actors
+      FROM protovid_events
+      WHERE event_type = 'checkout_abandon_reason' AND created_at >= ${last30d}
+      GROUP BY 1, 2
+      ORDER BY responses DESC
     `;
 
     // Pricing experiment summary (last 30 days). The same actor and
@@ -472,6 +494,7 @@ export async function GET(request: NextRequest) {
         reviewPromptClickedUsers: parseInt(funnelSummary.review_prompt_clicked_users || '0'),
         reviewFeedbackPositiveUsers: parseInt(funnelSummary.review_feedback_positive_users || '0'),
         reviewFeedbackNotYetUsers: parseInt(funnelSummary.review_feedback_not_yet_users || '0'),
+        shareDeliveryCtaViewedUsers: parseInt(funnelSummary.share_delivery_cta_viewed_users || '0'),
         shareLinkRequestedUsers: parseInt(funnelSummary.share_link_requested_users || '0'),
         shareLinkCreatedUsers: parseInt(funnelSummary.share_link_created_users || '0'),
         shareLinkCopiedUsers: parseInt(funnelSummary.share_link_copied_users || '0'),
@@ -511,7 +534,21 @@ export async function GET(request: NextRequest) {
         trialStartedUsers: parseInt(funnelSummary.trial_started_users || '0'),
         trialConvertedUsers: parseInt(funnelSummary.trial_converted_users || '0'),
         trialEndingSoonUsers: parseInt(funnelSummary.trial_ending_soon_users || '0'),
+        entitlementErrorUsers: parseInt(funnelSummary.entitlement_error_users || '0'),
+        entitlementErrorEvents: parseInt(funnelSummary.entitlement_error_events || '0'),
+        checkoutCancelledUsers: parseInt(funnelSummary.checkout_cancelled_users || '0'),
+        checkoutAbandonPromptShownUsers: parseInt(funnelSummary.checkout_abandon_prompt_shown_users || '0'),
+        checkoutAbandonReasonUsers: parseInt(funnelSummary.checkout_abandon_reason_users || '0'),
+        exportSetupIdleUsers: parseInt(funnelSummary.export_setup_idle_users || '0'),
+        setupAutoconnectRequestedUsers: parseInt(funnelSummary.setup_autoconnect_requested_users || '0'),
+        setupAutoconnectedUsers: parseInt(funnelSummary.setup_autoconnected_users || '0'),
       },
+      checkoutAbandonReasons30d: checkoutAbandonReasons.map((row: any) => ({
+        reason: row.reason,
+        plan: row.plan,
+        responses: parseInt(row.responses || '0'),
+        actors: parseInt(row.actors || '0'),
+      })),
       shareInviteExperiment30d: {
         exposedControlUsers: parseInt(funnelSummary.invite_exposed_control_users || '0'),
         exposedTreatmentUsers: parseInt(funnelSummary.invite_exposed_treatment_users || '0'),

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { neon } from '@neondatabase/serverless';
-import { getUsageSummary, shouldMonitorUser } from '@/lib/usageMonitoring';
+import { getMonitoredUsers, getUsageSummary, shouldMonitorUser } from '@/lib/usageMonitoring';
 
 function getDB() {
   if (!process.env.NEON_DATABASE_URL) {
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get monitored users status
-    const monitoredUsers = ['iva@clarion.agency'];
+    const monitoredUsers = getMonitoredUsers();
     const usage = await Promise.all(
       monitoredUsers.map(async (email) => ({
         email,

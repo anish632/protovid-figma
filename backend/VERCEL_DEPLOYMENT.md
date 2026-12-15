@@ -59,13 +59,22 @@ This creates the `protovid_subscriptions` table with indexes.
 
 ## Deployment
 
-```bash
-# Install Vercel CLI if needed
-npm i -g vercel
+Deploys come from git, not from a local working copy. The Vercel project
+`backend` is connected to `github.com/anish632/protovid-figma` with Root
+Directory `backend`:
 
-# Deploy to production
-vercel --prod
-```
+- **Production** deploys when `main` changes (merge a reviewed PR).
+- **Preview** deploys run for every other pushed branch.
+- `ignoreCommand` in `vercel.json` skips builds for commits that change nothing
+  under `backend/` (plugin-only commits).
+
+Before merging, run the checks locally: `npm test && npx tsc --noEmit` in
+`backend/`, and `npm test` at the repo root (plugin and UI validation).
+
+Do not run `vercel --prod` from `backend/`. It deploys whatever is in the
+working copy, including uncommitted changes, which is how production drifted
+from git in 2026. With Root Directory set to `backend`, the CLI must run from
+the repo root anyway.
 
 ## What Changed?
 

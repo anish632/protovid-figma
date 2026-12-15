@@ -1,6 +1,6 @@
 /**
  * Manual Trial Cancellation Script
- * For processing support requests like Iva Rušin's cancellation
+ * For processing customer cancellation support requests
  * Run with: npx tsx backend/scripts/cancel-trial.ts <email> [--force]
  */
 
@@ -106,7 +106,7 @@ if (args.length === 0) {
   console.log('Usage: npx tsx backend/scripts/cancel-trial.ts <email> [--force]');
   console.log('');
   console.log('Example:');
-  console.log('  npx tsx backend/scripts/cancel-trial.ts iva@clarion.agency');
+  console.log('  npx tsx backend/scripts/cancel-trial.ts customer@example.com');
   console.log('  npx tsx backend/scripts/cancel-trial.ts user@example.com --force');
   process.exit(1);
 }

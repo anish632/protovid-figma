@@ -1712,6 +1712,13 @@
       border-color: #94a8f5;
     }
 
+    .success-actions .success-another-hint {
+      margin-left: 8px;
+      font-weight: 500;
+      font-size: 12px;
+      opacity: 0.72;
+    }
+
     .share-invite-panel {
       display: grid;
       gap: var(--space-1-5);
@@ -1916,6 +1923,20 @@
       color: var(--text-muted);
       font-size: 10px;
       line-height: 1.4;
+    }
+
+    .checkout-feedback-choices {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .checkout-feedback-choices .secondary-button {
+      min-width: 0;
+      width: 100%;
+      white-space: normal;
+      font-size: 10px;
+      line-height: 1.2;
     }
 
     .post-success-email,

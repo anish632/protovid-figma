@@ -2,6 +2,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { encodeVideo, type EncodeTelemetryEvent } from './encoder';
+import { encodeShareHeaderValue } from './shareHeaderValue';
 import {
   isValidAccountEmail,
   getExportProgressModel,
@@ -48,7 +49,10 @@ import {
   UpgradeChoicePanel,
   PostSuccessEmailSave,
   ReviewPrompt,
+  CheckoutFeedbackPrompt,
+  type CheckoutAbandonReason,
 } from './uiComponents';
+import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 import {
   FREE_RESOLUTION,
   LARGE_FLOW_PASS_ACCESS_DAYS,
@@ -171,16 +175,19 @@ const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 import { PLUGIN_VERSION } from './version';
 type UpgradeSource = 'upsell_card' | 'free_limit_paywall' | 'large_flow_pass';
 type CheckoutPlan = 'monthly' | 'large_export';
+const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
 
 type AnalyticsPayload = {
   email?: string | null;
-  eventType: string;
+  eventType: TrackedEventType;
   pluginVersion?: string;
   metadata?: Record<string, string | number | boolean | null>;
 };
 
 let uiAnalyticsQueue: Promise<void> = Promise.resolve();
 
+// Network delivery for payloads built by the sandbox's trackEvent. The UI is
+// the proven network surface: main-sandbox /api/track calls were being lost.
 function sendAnalyticsEvent(payload: AnalyticsPayload): Promise<void> {
   uiAnalyticsQueue = uiAnalyticsQueue.then(async () => {
     try {
@@ -361,6 +368,7 @@ function App() {
   const [emailIntent, setEmailIntent] = useState<'checkout' | 'restore' | 'switch' | 'save'>('checkout');
   const [showPostSuccessEmailSave, setShowPostSuccessEmailSave] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState<'unasked' | 'helpful' | 'dismissed'>('unasked');
+  const [checkoutFeedback, setCheckoutFeedback] = useState<{ plan: CheckoutPlan; trigger: 'back_to_setup' | 'poll_timeout' } | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>(() =>
     getVoiceRecognitionConstructor() ? 'idle' : 'unsupported'
   );
@@ -380,6 +388,11 @@ function App() {
   const demoStateTrackedRef = useRef(false);
   const limitPaywallViewedRef = useRef(false);
   const postExportUpsellTrackedRef = useRef<string | null>(null);
+  const shareDeliveryCtaTrackedRef = useRef<string | null>(null);
+  const reviewPromptTrackedRef = useRef<string | null>(null);
+  const checkoutFeedbackAskedRef = useRef<string | null>(null);
+  const setupIdleTrackedRef = useRef(new Set<number>());
+  const lastSetupInteractionRef = useRef<string | null>(null);
   const postSuccessEmailPromptTrackedRef = useRef(false);
   const postSuccessEmailDismissedRef = useRef(false);
   // Users who never get a prototype detected re-refresh several times (median 6
@@ -455,12 +468,7 @@ function App() {
 
   useEffect(() => {
     // Initialize
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: { eventType: 'flow_detection_started', metadata: { source: 'initial' } }
-      }
-    }, '*');
+    trackUiEvent('flow_detection_started', { source: 'initial' }, { dedupeByExport: true });
     parent.postMessage({ pluginMessage: { type: 'init' } }, '*');
 
     // Listen for messages from plugin code
@@ -667,18 +675,7 @@ function App() {
           const exportFrameCount = msg.data.frameCount || stateRef.current.activeExportFrameCount || stateRef.current.frameCount;
           const exportStartedAt = stateRef.current.exportStartedAt || Date.now();
           const emitEncodeTelemetry = (event: EncodeTelemetryEvent) => {
-            parent.postMessage({
-              pluginMessage: {
-                type: 'track-event',
-                data: {
-                  eventType: event.eventType,
-                  metadata: {
-                    ...event.metadata,
-                    export_id: exportAttemptId,
-                  },
-                },
-              },
-            }, '*');
+            trackUiEvent(event.eventType, { ...event.metadata, export_id: exportAttemptId }, { dedupeByExport: true });
           };
           const normalizedFrames = frames.map((f: any) => ({
             imageData: toUint8Array(f.imageData),
@@ -758,20 +755,12 @@ function App() {
             // Determine first error source for smarter safe retry
             const firstWasBackend = firstMessage.startsWith('BACKEND_TRANSCODE:');
 
-            parent.postMessage({
-              pluginMessage: {
-                type: 'track-event',
-                data: {
-                  eventType: 'export_safe_retry_started',
-                  metadata: {
-                    firstErrorSource: firstWasBackend ? 'backend' : 'browser',
-                    attempt_id: exportAttemptId,
-                    originalResolution: exportResolution,
-                    frameCount: exportFrameCount
-                  }
-                }
-              }
-            }, '*');
+            trackUiEvent('export_safe_retry_started', {
+              firstErrorSource: firstWasBackend ? 'backend' : 'browser',
+              attempt_id: exportAttemptId,
+              originalResolution: exportResolution,
+              frameCount: exportFrameCount,
+            }, { dedupeByExport: true });
 
             try {
               usedSafeRetry = true;
@@ -827,20 +816,12 @@ function App() {
                 safeRetryOptions
               );
 
-              parent.postMessage({
-                pluginMessage: {
-                  type: 'track-event',
-                  data: {
-                    eventType: 'export_safe_retry_succeeded',
-                    metadata: {
-                    originalResolution: exportResolution,
-                    frameCount: exportFrameCount,
-                    attempt_id: exportAttemptId,
-                      retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client'
-                    }
-                  }
-                }
-              }, '*');
+              trackUiEvent('export_safe_retry_succeeded', {
+                originalResolution: exportResolution,
+                frameCount: exportFrameCount,
+                attempt_id: exportAttemptId,
+                retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
+              }, { dedupeByExport: true });
 
               await finishExportTransition();
               releaseExportRequest();
@@ -880,20 +861,12 @@ function App() {
               }, '*');
             } catch (safeError: any) {
               const safeMessage = safeError?.message || 'Video encoding failed';
-              parent.postMessage({
-                pluginMessage: {
-                  type: 'track-event',
-                  data: {
-                    eventType: 'export_safe_retry_failed',
-                    metadata: {
-                      frameCount: exportFrameCount,
-                      attempt_id: exportAttemptId,
-                      retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
-                      firstErrorSource: firstWasBackend ? 'backend' : 'browser',
-                    }
-                  }
-                }
-              }, '*');
+              trackUiEvent('export_safe_retry_failed', {
+                frameCount: exportFrameCount,
+                attempt_id: exportAttemptId,
+                retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
+                firstErrorSource: firstWasBackend ? 'backend' : 'browser',
+              }, { dedupeByExport: true });
               // Extract backend error details for better diagnostics
               let backendErrorType: string | null = null;
               let inputSizeMB: number | null = null;
@@ -1034,7 +1007,7 @@ function App() {
             checkoutState: 'pending'
           }));
           // Start auto-polling for payment completion
-          startPaymentPolling(msg.data.email, msg.data.plan || '');
+          startPaymentPolling(msg.data.email, msg.data.plan || '', msg.data.sessionId || '');
           break;
 
         case 'free-limit-reached':
@@ -1083,18 +1056,7 @@ function App() {
     if (!isNoPrototypeSurface || demoStateTrackedRef.current) return;
 
     demoStateTrackedRef.current = true;
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'demo_state_shown',
-          metadata: {
-            surface: state.stage,
-            reason: 'no_prototype'
-          }
-        }
-      }
-    }, '*');
+    trackUiEvent('demo_state_shown', { surface: state.stage, reason: 'no_prototype' }, { dedupeByExport: true });
   }, [state.hasPrototype, state.stage]);
 
   useEffect(() => {
@@ -1112,27 +1074,19 @@ function App() {
 
     if (state.stage === 'setup' && freeLimitHit && !limitPaywallViewedRef.current) {
       limitPaywallViewedRef.current = true;
-      parent.postMessage({
-        pluginMessage: {
-          type: 'track-event',
-          data: {
-            eventType: 'paywall_viewed',
-            metadata: {
-              reason: 'free_limit_hit',
-              trigger: 'free_limit_ui_shown',
-              exportCount: state.entitlement.freeExportsUsed,
-              freeLimit: state.entitlement.freeExportsLimit,
-              free_tier_experiment_id: state.entitlement.freeTierExperimentId || null,
-              pricingVariant: state.pricingVariant,
-              priceLabel: state.monthlyPriceLabel,
-              amountCents: state.monthlyAmountCents,
-              offer_experiment_id: state.offerExperimentId,
-              offer_experiment_variant: state.offerExperimentVariant,
-              primary_offer: state.primaryOffer
-            }
-          }
-        }
-      }, '*');
+      trackUiEvent('paywall_viewed', {
+        reason: 'free_limit_hit',
+        trigger: 'free_limit_ui_shown',
+        exportCount: state.entitlement.freeExportsUsed,
+        freeLimit: state.entitlement.freeExportsLimit,
+        free_tier_experiment_id: state.entitlement.freeTierExperimentId || null,
+        pricingVariant: state.pricingVariant,
+        priceLabel: state.monthlyPriceLabel,
+        amountCents: state.monthlyAmountCents,
+        offer_experiment_id: state.offerExperimentId,
+        offer_experiment_variant: state.offerExperimentVariant,
+        primary_offer: state.primaryOffer,
+      }, { dedupeByExport: true });
     }
   }, [state.entitlement, state.entitlementError, state.isPremium, state.stage, state.hasPrototype, state.userEmail, state.pricingLoadedEmail, state.pricingVariant, state.monthlyPriceLabel, state.monthlyAmountCents, state.offerExperimentId, state.offerExperimentVariant, state.primaryOffer]);
 
@@ -1252,6 +1206,40 @@ function App() {
   }, [state.stage, state.isPremium, state.videoUrl, state.activeExportFrameCount, state.activeExportAttemptId, state.frameCount, state.entitlement, state.pricingVariant, state.monthlyPriceLabel, state.monthlyAmountCents, state.offerExperimentId, state.offerExperimentVariant, state.primaryOffer]);
 
   useEffect(() => {
+    if (state.stage !== 'complete' || !state.videoUrl || state.settings.format !== 'mp4' || shareDeliveryCtaTrackedRef.current === state.videoUrl) return;
+    shareDeliveryCtaTrackedRef.current = state.videoUrl;
+    trackUiEvent('share_delivery_cta_viewed', {
+      source: 'success_screen',
+      frameCount: state.activeExportFrameCount || state.frameCount,
+      isPremium: state.isPremium,
+    });
+  }, [state.stage, state.videoUrl, state.settings.format, state.activeExportFrameCount, state.frameCount, state.isPremium]);
+
+  // A third of actors who reach export setup never press export, and plugin
+  // close can't be tracked reliably. Dwell checkpoints stand in for it: an
+  // actor with a checkpoint but no export_started left from this screen, and
+  // last_interaction says what they touched before leaving.
+  useEffect(() => {
+    if (state.stage !== 'setup' || !state.hasPrototype) return;
+    const timers = SETUP_IDLE_CHECKPOINT_SECONDS
+      .filter(seconds => !setupIdleTrackedRef.current.has(seconds))
+      .map(seconds => window.setTimeout(() => {
+        setupIdleTrackedRef.current.add(seconds);
+        const current = stateRef.current;
+        trackUiEvent('export_setup_idle', {
+          seconds,
+          last_interaction: lastSetupInteractionRef.current,
+          resolution: current.settings.resolution,
+          format: current.settings.format,
+          frameCount: current.frameCount,
+          pathCount: current.prototypePaths.length,
+          isPremium: current.isPremium,
+        });
+      }, seconds * 1000));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [state.stage, state.hasPrototype]);
+
+  useEffect(() => {
     // Most free users export only once, so gating the email prompt at 2+
     // exports meant it almost never appeared. Ask after any successful export
     // (the user has already gotten value); a dismiss ref still prevents
@@ -1277,21 +1265,16 @@ function App() {
   }, [state.stage, state.isPremium, state.userEmail, state.entitlement, state.activeExportFrameCount, state.frameCount, state.activeExportAttemptId]);
 
   // Auto-poll for payment completion after checkout
-  const startPaymentPolling = (email: string, plan: CheckoutPlan | '' = '') => {
+  const startPaymentPolling = (email: string, plan: CheckoutPlan | '' = '', sessionId = '') => {
     stopPaymentPolling();
     const pollGeneration = pollGenerationRef.current;
     const confirmedPlan: CheckoutPlan = plan === 'large_export' ? 'large_export' : 'monthly';
 
     setState(prev => ({ ...prev, stage: 'checking-payment', checkoutState: 'pending' }));
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'payment_poll_started',
-          metadata: { source: 'plugin_poll', plan: confirmedPlan }
-        }
-      }
-    }, '*');
+    trackUiEvent('payment_poll_started', {
+      source: sessionId ? 'session_confirm' : 'plugin_poll',
+      plan: confirmedPlan,
+    }, { dedupeByExport: true });
 
     let attempts = 0;
     const maxAttempts = 20; // 20 * 3s = 60s
@@ -1306,6 +1289,31 @@ function App() {
       return true;
     };
 
+    const settlePaymentConfirmed = (confirmedEmail: string, source: string) => {
+      if (!finishCurrentPoll()) return;
+      setCheckoutFeedback(null);
+      trackUiEvent('payment_completed', { source, plan: confirmedPlan });
+      trackUiEvent('payment_confirmed', { source, plan: confirmedPlan });
+      setState(prev => ({
+        ...prev,
+        stage: 'setup',
+        isPremium: true,
+        userEmail: confirmedEmail || prev.userEmail,
+        error: null,
+        paymentCheckAvailable: false,
+        pendingCheckoutUrl: '',
+        pendingCheckoutEmail: '',
+        pendingCheckoutPlan: '',
+        pendingCheckoutSessionId: '',
+        checkoutState: 'success',
+        notice: getPaidAccessActivatedNotice(confirmedPlan),
+      }));
+      // Notify plugin code so it persists the account email and entitlement.
+      parent.postMessage({
+        pluginMessage: { type: 'validate-license', data: { licenseKey: confirmedEmail } }
+      }, '*');
+    };
+
     timerId = window.setInterval(async () => {
       if (pollGenerationRef.current !== pollGeneration || requestInFlight) return;
 
@@ -1313,6 +1321,30 @@ function App() {
       attempts++;
 
       try {
+        // Prefer sessionId confirmation: it works even when we never collected an
+        // email up front (Stripe captured it on the hosted checkout page).
+        if (sessionId) {
+          const response = await fetch(`${BACKEND_URL}/api/billing/confirm-session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId })
+          });
+          if (pollGenerationRef.current !== pollGeneration) return;
+          if (response.ok) {
+            const data = await response.json();
+            const confirmedEmail = typeof data.email === 'string' ? data.email : '';
+            if (data.confirmed && confirmedEmail) {
+              settlePaymentConfirmed(confirmedEmail, 'session_confirm');
+              return;
+            }
+          }
+        }
+
+        // Email fallback: returning buyers, or checkouts resumed without a
+        // sessionId, are still detected by validating the known account email.
+        if (!email) {
+          return;
+        }
         const response = await fetch(`${BACKEND_URL}/api/validate-license`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1323,27 +1355,7 @@ function App() {
           const data = await response.json();
           if (pollGenerationRef.current !== pollGeneration) return;
           if (data.valid && data.tier === 'pro') {
-            // Payment confirmed!
-            if (!finishCurrentPoll()) return;
-            trackUiEvent('payment_completed', { source: 'plugin_poll', plan: confirmedPlan });
-            trackUiEvent('payment_confirmed', { source: 'plugin_poll', plan: confirmedPlan });
-            setState(prev => ({
-              ...prev,
-              stage: 'setup',
-              isPremium: true,
-              error: null,
-              paymentCheckAvailable: false,
-              pendingCheckoutUrl: '',
-              pendingCheckoutEmail: '',
-              pendingCheckoutPlan: '',
-              pendingCheckoutSessionId: '',
-              checkoutState: 'success',
-              notice: getPaidAccessActivatedNotice(confirmedPlan),
-            }));
-            // Notify plugin code
-            parent.postMessage({
-              pluginMessage: { type: 'validate-license', data: { licenseKey: email } }
-            }, '*');
+            settlePaymentConfirmed(email, 'plugin_poll');
             return;
           }
         }
@@ -1361,15 +1373,8 @@ function App() {
           error: null,
           paymentCheckAvailable: true
         }));
-        parent.postMessage({
-          pluginMessage: {
-            type: 'track-event',
-            data: {
-              eventType: 'payment_poll_timeout',
-              metadata: { attempts }
-            }
-          }
-        }, '*');
+        trackUiEvent('payment_poll_timeout', { attempts }, { dedupeByExport: true });
+        askCheckoutFeedback('poll_timeout', confirmedPlan);
       }
     }, 3000);
     pollTimerRef.current = timerId;
@@ -1383,13 +1388,38 @@ function App() {
     }
   };
 
+  const askCheckoutFeedback = (trigger: 'back_to_setup' | 'poll_timeout', plan: CheckoutPlan) => {
+    // Ask once per checkout session, never after a confirmed payment.
+    const checkoutKey = stateRef.current.pendingCheckoutSessionId || `${plan}:${trigger}`;
+    if (checkoutFeedbackAskedRef.current === checkoutKey) return;
+    checkoutFeedbackAskedRef.current = checkoutKey;
+    setCheckoutFeedback({ plan, trigger });
+    trackUiEvent('checkout_abandon_prompt_shown', { plan, trigger });
+  };
+
+  const handleCheckoutFeedback = (reason: CheckoutAbandonReason | 'dismissed') => {
+    if (!checkoutFeedback) return;
+    trackUiEvent('checkout_abandon_reason', {
+      reason,
+      plan: checkoutFeedback.plan,
+      trigger: checkoutFeedback.trigger,
+    });
+    setCheckoutFeedback(null);
+  };
+
   const handleCancelPaymentCheck = () => {
     stopPaymentPolling();
+    const pendingPlan = state.pendingCheckoutPlan;
+    const plan: CheckoutPlan = pendingPlan === 'large_export' || pendingPlan === 'monthly'
+      ? pendingPlan
+      : upgradePlanRef.current;
+    trackUiEvent('checkout_cancelled', { plan, source: 'back_to_setup' });
+    askCheckoutFeedback('back_to_setup', plan);
     setState(prev => ({
       ...prev,
       stage: checkoutReturnStageRef.current === 'complete' ? 'complete' : 'setup',
       error: null,
-      paymentCheckAvailable: !!prev.userEmail,
+      paymentCheckAvailable: !!(prev.userEmail || prev.pendingCheckoutSessionId),
       checkoutState: 'cancelled',
       notice: 'Checkout was not confirmed. Your flow and settings are unchanged.'
     }));
@@ -1547,6 +1577,7 @@ function App() {
     fromEmailPrompt = false
   ) => {
     if (checkoutRequestLockedRef.current) return;
+    lastSetupInteractionRef.current = `checkout:${plan}`;
     const email = state.userEmail.trim().toLowerCase();
     upgradeSourceRef.current = source;
     upgradePlanRef.current = plan;
@@ -1565,41 +1596,9 @@ function App() {
       free_tier_experiment_id: state.entitlement?.freeTierExperimentId || null,
       frameCount: selectedPathFrameCount
     });
-    if (!isValidAccountEmail(email)) {
-      if (fromEmailPrompt) {
-        trackUiEvent('checkout_email_validation_failed', { source, plan, reason: 'invalid_email' });
-      }
-      // Reveal the inline email field instead of blocking — we only need an
-      // email to attach the subscription, collected right at checkout.
-      setNeedEmail(true);
-      setEmailIntent('checkout');
-      checkoutReturnStageRef.current = state.stage;
-      focusEmailCapture();
-      setState(prev => ({ ...prev, error: null }));
-      parent.postMessage({
-        pluginMessage: {
-          type: 'track-event',
-          data: {
-            eventType: 'checkout_email_prompt_shown',
-            metadata: {
-              trigger: freeUsed ? 'free_limit' : 'upgrade_cta',
-              source,
-              plan,
-              pricingVariant: state.pricingVariant,
-              priceLabel: isLargeFlowPass ? state.largeFlowPassLabel : state.monthlyPriceLabel,
-              amountCents: isLargeFlowPass ? state.largeFlowPassAmountCents : state.monthlyAmountCents,
-              offer_experiment_id: state.offerExperimentId,
-              offer_experiment_variant: state.offerExperimentVariant,
-              primary_offer: state.primaryOffer,
-              freeLimit: state.entitlement?.freeExportsLimit ?? null,
-              free_tier_experiment_id: state.entitlement?.freeTierExperimentId || null,
-              frameCount: selectedPathFrameCount
-            }
-          }
-        }
-      }, '*');
-      return;
-    }
+    // No email gate: open checkout immediately. Stripe's hosted page collects the
+    // email, and payment is detected by checkout sessionId. An already-known email
+    // is passed through so returning buyers skip re-entering it.
     setNeedEmail(false);
     checkoutRequestLockedRef.current = true;
     checkoutReturnStageRef.current = state.stage;
@@ -1608,7 +1607,7 @@ function App() {
       pluginMessage: {
         type: 'open-checkout',
         data: {
-          email,
+          email: isValidAccountEmail(email) ? email : '',
           plan,
           pricingVariant: state.pricingVariant,
           priceLabel: isLargeFlowPass ? state.largeFlowPassLabel : state.monthlyPriceLabel,
@@ -1646,28 +1645,27 @@ function App() {
         }
       }
     }, '*');
-    if (state.pendingCheckoutEmail || state.userEmail) {
+    if (state.pendingCheckoutEmail || state.userEmail || state.pendingCheckoutSessionId) {
       startPaymentPolling(
         state.pendingCheckoutEmail || state.userEmail,
         state.pendingCheckoutPlan || '',
+        state.pendingCheckoutSessionId || '',
       );
     }
   };
 
   const handleManualPaymentCheck = () => {
     const email = state.userEmail;
-    if (!email || !email.includes('@')) return;
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'payment_status_checked',
-          metadata: { source: 'manual', plan: state.pendingCheckoutPlan || 'monthly' }
-        }
-      }
-    }, '*');
+    const sessionId = state.pendingCheckoutSessionId;
+    // With anonymous checkout there may be no email yet; a pending sessionId is
+    // enough to confirm payment.
+    if ((!email || !email.includes('@')) && !sessionId) return;
+    trackUiEvent('payment_status_checked', {
+      source: 'manual',
+      plan: state.pendingCheckoutPlan || 'monthly',
+    }, { dedupeByExport: true });
     setState(prev => ({ ...prev, stage: 'checking-payment', paymentCheckAvailable: false }));
-    startPaymentPolling(email, state.pendingCheckoutPlan || '');
+    startPaymentPolling(email, state.pendingCheckoutPlan || '', sessionId || '');
   };
 
   const handleClosePlugin = () => {
@@ -1699,23 +1697,29 @@ function App() {
     parent.postMessage({ pluginMessage: { type: 'open-community-listing' } }, '*');
   };
 
-  const trackUiEvent = (eventType: string, metadata?: Record<string, string | number | boolean | null>) => {
+  // The only way the UI records an event. The plugin sandbox's trackEvent adds
+  // identity, project and export context, then hands the payload back to
+  // sendAnalyticsEvent for delivery.
+  const trackUiEvent = (
+    eventType: TrackedEventType,
+    metadata?: Record<string, string | number | boolean | null>,
+    options: { dedupeByExport?: boolean } = {},
+  ) => {
     const activeExportId = stateRef.current.activeExportAttemptId;
-    const current = stateRef.current;
-    void sendAnalyticsEvent({
-      email: current.userEmail.trim().includes('@') ? current.userEmail.trim().toLowerCase() : null,
-      eventType,
-      pluginVersion: PLUGIN_VERSION,
-      metadata: {
-        ...(current.anonymousId ? { anonymousId: current.anonymousId } : {}),
-        ...(current.projectId ? { project_id: current.projectId } : {}),
-        ...(activeExportId ? { export_id: activeExportId } : {}),
-        ...(metadata || {}),
+    parent.postMessage({
+      pluginMessage: {
+        type: 'track-event',
+        data: {
+          eventType,
+          metadata: { ...(activeExportId ? { export_id: activeExportId } : {}), ...(metadata || {}) },
+          dedupeByExport: options.dedupeByExport === true,
+        },
       },
-    });
+    }, '*');
   };
 
   const handleResolutionChange = (value: string) => {
+    lastSetupInteractionRef.current = `resolution:${value}`;
     trackUiEvent('resolution_selected', {
       resolution: value,
       isPremium: state.isPremium,
@@ -1748,6 +1752,7 @@ function App() {
   };
 
   const handleFormatChange = (format: ExportFormat) => {
+    lastSetupInteractionRef.current = `format:${format}`;
     trackUiEvent('format_interest', {
       format,
       source: 'format_selector',
@@ -1812,10 +1817,20 @@ function App() {
     state.primaryOffer,
     showLargeFlowPassOffer,
   );
-  // Most free users only export once, so the prior `>= 2` gate meant almost no
-  // one saw the review prompt. Ask after the first successful export — the
-  // review prompt is only rendered on the success screen anyway.
-  const shouldShowReview = !state.isPremium && (state.entitlement?.freeExportsUsed ?? 0) >= 1;
+  // Ask after every free user's first successful export. This used to wait for
+  // the server's export counter, so when counting broke (Sept–Dec 2026) the
+  // prompt reached 0 of 142 exporters. The success screen is proof enough.
+  const shouldShowReview = !state.isPremium;
+  const reviewPromptVisible = state.stage === 'complete' && shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail;
+  useEffect(() => {
+    if (!reviewPromptVisible || !state.videoUrl || reviewPromptTrackedRef.current === state.videoUrl) return;
+    reviewPromptTrackedRef.current = state.videoUrl;
+    trackUiEvent('review_prompt_shown', {
+      trigger: 'success_screen',
+      frameCount: completedExportFrameCount,
+      attempt_id: state.activeExportAttemptId,
+    });
+  }, [reviewPromptVisible, state.videoUrl]);
   const isOneTimeAccess = state.entitlement?.billingAccessKind === 'one_time_access';
   const accessEndLabel = formatAccessEnd(state.entitlement?.currentPeriodEnd);
 
@@ -1923,6 +1938,7 @@ function App() {
   const openPathChooser = () => {
     const chooser = document.getElementById('path-chooser') as HTMLDetailsElement | null;
     if (!chooser) return;
+    lastSetupInteractionRef.current = 'path_chooser';
     trackUiEvent('path_selection_prompted', {
       pathCount: state.prototypePaths.length,
       frameCount: state.frameCount,
@@ -1941,14 +1957,6 @@ function App() {
     }
     if (primaryAction.intent === 'choose-path') openPathChooser();
     if (primaryAction.intent === 'refresh') handleScanPrototype();
-  };
-
-  const handleReviewHelpful = () => {
-    setReviewFeedback('helpful');
-    trackUiEvent('review_feedback_positive', {
-      frameCount: completedExportFrameCount,
-      attempt_id: state.activeExportAttemptId,
-    });
   };
 
   const handleReviewDismiss = () => {
@@ -2045,7 +2053,7 @@ function App() {
   const handleCreateShareLink = async () => {
     if (!state.videoUrl || state.shareState === 'creating') return;
     if (state.settings.format !== 'mp4') {
-      setState(prev => ({ ...prev, notice: 'Client review links currently support MP4 exports. Download this file or switch to MP4 to share a review room.' }));
+      setState(prev => ({ ...prev, notice: 'Review links currently support MP4 exports. Download this file or switch to MP4 to send a review link.' }));
       return;
     }
     const experimentVariant = getShareExperimentVariant(state.anonymousId);
@@ -2091,11 +2099,11 @@ function App() {
           'Content-Type': getFormatMime(state.settings.format),
           'x-user-email': state.userEmail.trim(),
           ...(state.anonymousId ? { 'x-anonymous-id': state.anonymousId } : {}),
-          'x-filename': state.downloadFilename || `protovid-export.${state.settings.format}`,
+          'x-filename': encodeShareHeaderValue(state.downloadFilename || `protovid-export.${state.settings.format}`),
           'x-resolution': state.settings.resolution,
           'x-frame-count': String(state.activeExportFrameCount || state.frameCount),
-          ...(selectedStartName ? { 'x-start-frame-name': selectedStartName } : {}),
-          ...(selectedEndName ? { 'x-end-frame-name': selectedEndName } : {}),
+          ...(selectedStartName ? { 'x-start-frame-name': encodeShareHeaderValue(selectedStartName) } : {}),
+          ...(selectedEndName ? { 'x-end-frame-name': encodeShareHeaderValue(selectedEndName) } : {}),
           'x-estimated-duration-seconds': String(estimatedDurationSeconds),
           'x-share-experiment-variant': experimentVariant,
         },
@@ -2107,8 +2115,16 @@ function App() {
       }
 
       await copyText(data.url);
-      setState(prev => ({ ...prev, shareUrl: data.url, ownerShareUrl: typeof data.ownerUrl === 'string' ? data.ownerUrl : null, shareState: 'ready', notice: 'Approval link copied. It includes the video, decision brief, comments, and status.' }));
+      setState(prev => ({ ...prev, shareUrl: data.url, ownerShareUrl: typeof data.ownerUrl === 'string' ? data.ownerUrl : null, shareState: 'ready', notice: 'Review link copied. Invite a client or stakeholder to leave timestamped feedback.' }));
+      trackUiEvent('share_link_created', { source: 'success_screen', variant: experimentVariant });
       trackUiEvent('share_link_copied', { source: 'success_screen', reused: false, variant: experimentVariant });
+      // A shared link puts ProtoVid in front of reviewers who never installed it —
+      // count it as a viral action so the loop is measurable.
+      trackUiEvent('viral_growth_action', {
+        action: 'share_link_created',
+        source: 'success_screen',
+        variant: experimentVariant,
+      });
       trackUiEvent('review_invite_panel_shown', { source: 'success_screen', variant: experimentVariant });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not create a share link.';
@@ -2431,6 +2447,9 @@ function App() {
       )}
       {state.checkoutState === 'opening' && <InlineNotice>Opening secure checkout in your browser…</InlineNotice>}
       {state.checkoutState === 'cancelled' && !state.notice && <InlineNotice>Your flow and settings are unchanged.</InlineNotice>}
+      {checkoutFeedback && (
+        <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
+      )}
     </>
   );
 
@@ -2613,7 +2632,7 @@ function App() {
 
               {emailCapturePanel && <SectionCard title="Account">{emailCapturePanel}</SectionCard>}
 
-              {state.paymentCheckAvailable && state.userEmail && (
+              {state.paymentCheckAvailable && (state.userEmail || state.pendingCheckoutSessionId) && (
                 <section class="checkout-recovery" aria-label="Pending checkout">
                   <div><strong>Finish checkout when ready</strong><span>Your flow, resolution, and path are saved.</span></div>
                   <div class="recovery-actions">
@@ -2677,6 +2696,9 @@ function App() {
               onShare={handleCreateShareLink}
               shareState={state.shareState}
               reviewShareAvailable={state.settings.format === 'mp4'}
+              anotherHint={!state.isPremium && remainingExports > 0
+                ? getRemainingExportsCopy(remainingExports, 'free')
+                : undefined}
             />
             {state.shareUrl && (
               <ShareInvitePanel
@@ -2699,10 +2721,11 @@ function App() {
                   : 'Delivered with a safer compatibility profile. Your selected quality remains unchanged for the next export.'}
               </InlineNotice>
             )}
-            {shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail && (
+            {checkoutFeedback && (
+              <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
+            )}
+            {reviewPromptVisible && !checkoutFeedback && (
               <ReviewPrompt
-                feedbackState={reviewFeedback === 'helpful' ? 'helpful' : 'unasked'}
-                onHelpful={handleReviewHelpful}
                 onReview={handleOpenCommunityListing}
                 onDismiss={handleReviewDismiss}
               />

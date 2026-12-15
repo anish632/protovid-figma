@@ -20,6 +20,26 @@ Always use the `*Users` metrics for funnel conversion. `firstOpenEvents` is a
 diagnostic event count only: `first_open` is emitted on every plugin load and
 is not a new-user denominator.
 
+Website pages emit `web_page_viewed` with a browser-local anonymous ID and
+first/last UTM fields. The ID and attribution expire after 90 days of
+inactivity. The website and pricing page share this ID; checkout events and
+Stripe metadata preserve first- and last-touch UTMs. Figma outbound clicks
+carry the website ID and both UTM touches into `viral_growth_action`. This ID
+does not cross the Figma Community install boundary, so website attribution
+cannot be treated as an install or plugin activation. Website page views also
+include non-marketing routes; use page metadata to define the relevant visit
+cohort rather than treating every page view as qualified traffic.
+
+Example guides have a dedicated CTA event, `guide_example_cta_clicked`, with
+the guide path, CTA ID, destination path, browser actor, and first/last UTMs.
+The global `web_page_viewed` event supplies guide-page views. Use
+`scripts/guide-funnel.mjs` (`npm run analytics:guide-examples`) for a
+read-only trailing-30-day aggregate by guide and UTM, plus a CTA breakdown.
+It reports page-view events/actors, CTA events/actors, and Figma outbound
+clicks/events/actors. These are browser actors and outbound clicks, not
+qualified human visits, Figma installs, or plugin activations. The report
+returns aggregates only and does not expose identities.
+
 `exportStartedAttempts`, `exportCompletedAttempts`, and
 `transcodeCompletedAttempts` are the reconciliable metrics for new data. They
 count distinct `metadata.export_id` values; older events without an
@@ -110,16 +130,18 @@ were assigned before the ship or who hit the fallback path.
 | `billing_management_token_issued` | A completed recurring purchase received a scoped billing-management link. |
 | `subscription_cancellation_scheduled` | Stripe accepted cancellation at period end. |
 
-The share loop is measured as `share_link_created` → `review_room_opened` →
-`review_comment_created` or `review_status_updated`. `review_feedback_positive`
-and `review_feedback_not_yet` measure the post-export review prompt, while
-`viral_growth_action` records a community/referral action. The
+The share loop is measured as `share_delivery_cta_viewed` → `share_link_created`
+→ `review_room_opened` → `review_comment_created` or `review_status_updated`.
+`review_feedback_positive` and `review_feedback_not_yet` measure the post-export
+review prompt, while `viral_growth_action` records a community/referral action. The
 `figma_install_clicked` action is an outbound click, not an installation.
 For referral redirects, `attribution_version=anonymous_outbound_v2` retains
-share and experiment context without attaching the creator's email or anonymous
-ID to the visitor. Report event counts, not unique visitors or activated users;
-legacy referral events can carry creator identity and must not be pooled with
-visitor conversion cohorts. The Figma installation boundary remains unjoined.
+share context without attaching the creator's email or anonymous ID to the
+visitor. Website-originated clicks may carry the visitor's browser-local web
+actor and first/last UTMs. Report outbound click events/actors, not installs
+or activations; legacy referral events can carry creator identity and must not
+be pooled with visitor conversion cohorts. The Figma installation boundary
+remains unjoined.
 
 The invite experiment is measured as:
 
@@ -162,3 +184,79 @@ This release keeps the production $4 Project Pass / $5 monthly baseline. Annual 
 - Revenue reporting normalizes recurring intervals and quantities, excludes trials from paid MRR, paginates subscription/customer/invoice collections, and uses invoice status for paid counts.
 
 The release is a conversion/activation change, not a randomized price test. Compare version 1.3.19 cohorts separately once the Figma package is published.
+
+## Measurement repairs, release 1.3.29 (December 2026)
+
+### Free-quota outage: about Sept 7 until this backend deploy
+
+`consumeFreeExport` referenced `billing_state` and `stripe_subscription_id`
+without a table name inside `ON CONFLICT … WHERE`. Postgres rejected the
+statement as ambiguous, so `/api/exports/increment` returned HTTP 500 for every
+free export.
+
+- **The limit was never enforced.** No free export was counted, and `one_export_v1`
+  never ran. Exclude this window from any free-limit or quota-wall analysis.
+  Zero quota-wall views during it reflect the outage, not user behavior.
+- **Free exporters saw an error.** Plugins before 1.3.29 showed "Couldn't verify
+  export allowance" on the success screen. Treat that window's review-prompt,
+  share and upsell rates as depressed by the error.
+
+`lib/storage.test.ts` now fails if any column in that clause is unqualified.
+
+### Events that were silently rejected
+
+`/api/track` rejects names missing from `eventTypeSchema`, and the plugin
+ignores the failure. These events were dropped until this backend deploy, so
+there is no history for them:
+
+- `setup_frames_autoconnect_requested`, `setup_frames_autoconnected`,
+  `setup_autoconnect_skipped` (emitted since 1.3.24)
+- `share_delivery_cta_viewed`
+- `checkout_open_attempted`, `checkout_open_failed`
+
+`lib/eventAllowlist.test.ts` scans the plugin and website for every tracked
+name and fails if `eventTypeSchema` would reject any of them.
+
+### New and changed events
+
+| Event | Meaning |
+| --- | --- |
+| `entitlement_error` | Allowance check failed. `stage: pre_export_check` blocked an export; `stage: post_export_commit` means the export succeeded but was not counted. Any steady volume of the latter means the free limit is not being enforced. |
+| `review_prompt_shown` | Now emitted by the UI when the Community review prompt actually renders on a free user's success screen (`trigger: success_screen`). It no longer depends on the server's export count. |
+| `checkout_cancelled` | Buyer pressed "Back to export setup" while payment was being confirmed. |
+| `checkout_abandon_prompt_shown` / `checkout_abandon_reason` | One-tap question after a checkout returns unpaid. `reason`: `checking_price`, `too_expensive`, `payment_problem`, `later`, or `dismissed`. `trigger`: `back_to_setup` or `poll_timeout`. Asked once per checkout session. |
+| `export_setup_idle` | Dwell checkpoints at `seconds` 30 and 120 on export setup, with `last_interaction` (for example `resolution:1080p`, `path_chooser`, `checkout:large_export`). An actor with a checkpoint and no `export_started` left from setup. |
+
+`/api/stats` adds the following:
+- Counts: `entitlementErrorUsers`/`Events`, `checkoutCancelledUsers`, `checkoutAbandonPromptShownUsers`, `checkoutAbandonReasonUsers`, `exportSetupIdleUsers`, `setupAutoconnectRequestedUsers` and `setupAutoconnectedUsers`.
+- A `checkoutAbandonReasons30d` breakdown by reason and plan.
+
+### Automated web traffic
+
+Crawlers, headless browsers, AI fetchers, link-preview bots and speculative
+prefetches (`lib/botTraffic.ts`) are no longer recorded. This applies to:
+
+- `web_page_viewed` and `guide_example_cta_clicked` (via `/api/track`)
+- `viral_growth_action` outbound clicks (via `/api/referrals/figma`). Redirects still work for these requests.
+
+Website and outbound-click counts from before this deploy are inflated: in
+December 2026 the footer link was "clicked" by 69 of 144 web actors, and
+sitemap probes appeared as page views. Report web metrics before and after the
+deploy separately.
+
+## Event registry and delivery path, release 1.3.30
+
+`lib/analyticsEvents.ts` is the only list of event names.
+- **`TRACKED_EVENT_TYPES`** are what `/api/track` accepts.
+- **`SERVER_EVENT_TYPES`** are recorded directly by the backend.
+- **Type checking:** the plugin imports this file, so `trackEvent`, `trackUiEvent` and `recordEvent` only accept registered names. Add new events here first.
+- **Server-only events are rejected from clients.** Checkout, billing, subscription, trial, transcode and review-room lifecycle events are recorded only by the backend; `/api/track` refuses them so they cannot be fabricated.
+- **Website page views don't store review-link IDs.** A view of `/share/<id>` records the page as `/share/:id`; earlier rows may still contain IDs. Server-recorded share and review-room events still carry the share ID, which is needed to join them.
+
+From plugin 1.3.30, every UI event goes through the sandbox's `trackEvent`, which
+builds the payload. The UI then delivers it. Before, most UI events built their
+own payload. Compared with earlier versions:
+
+- **`anonymousId` and `project_id` are always present.** Before, UI events sent before the plugin finished initializing had neither.
+- **`email` is the saved account email.** Before, it was whatever was typed into the email field, even unsaved.
+- **`event_id` deduplication per export** still applies only to export-scoped events (encode telemetry, safe retries, payment polling, `paywall_viewed`, `demo_state_shown`, `flow_detection_started`) and to sandbox events. Repeated UI interactions such as downloads and clicks are still counted every time.

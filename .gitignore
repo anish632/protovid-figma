@@ -16,3 +16,6 @@ backend/tsconfig.tsbuildinfo
 unified_payments.csv
 # Generated production analytics snapshots (business-sensitive aggregates)
 analysis/
+
+# Packaged plugin releases: upload to Figma, never commit
+releases/

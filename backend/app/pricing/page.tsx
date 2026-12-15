@@ -7,7 +7,8 @@ import {
   STUDIO_MONTHLY,
 } from '@/lib/pricingExperiment';
 
-const ANONYMOUS_ID_STORAGE_KEY = 'protovid_pricing_actor_id';
+const ANONYMOUS_ID_STORAGE_KEY = 'protovid_web_actor_id';
+const WEB_ACTOR_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const PLG_PRICING_EXPERIMENT_ID = 'b2b_plg_pricing_v1';
 const PLG_PRICING_VARIANT = 'studio_self_serve';
 
@@ -16,10 +17,28 @@ type CheckoutPlan = 'monthly' | 'yearly' | 'large_export';
 function getOrCreatePricingActorId() {
   let existing: string | null = null;
   try { existing = window.localStorage.getItem(ANONYMOUS_ID_STORAGE_KEY); } catch { /* Checkout works without storage. */ }
-  if (existing) return existing;
+  if (existing) {
+    try {
+      const saved = JSON.parse(existing) as { id?: string; expiresAt?: number };
+      if (saved.id && Number(saved.expiresAt) > Date.now()) {
+        window.localStorage.setItem(ANONYMOUS_ID_STORAGE_KEY, JSON.stringify({ id: saved.id, expiresAt: Date.now() + WEB_ACTOR_TTL_MS }));
+        return saved.id;
+      }
+    } catch {
+      // Migrate a previous plain-string actor ID.
+      window.localStorage.setItem(ANONYMOUS_ID_STORAGE_KEY, JSON.stringify({ id: existing, expiresAt: Date.now() + WEB_ACTOR_TTL_MS }));
+      return existing;
+    }
+  }
+
+  const linked = new URL(window.location.href).searchParams.get('web_actor_id');
+  if (linked && /^[A-Za-z0-9_-]{1,128}$/.test(linked)) {
+    try { window.localStorage.setItem(ANONYMOUS_ID_STORAGE_KEY, JSON.stringify({ id: linked, expiresAt: Date.now() + WEB_ACTOR_TTL_MS })); } catch { /* Continue with linked identity. */ }
+    return linked;
+  }
 
   const generated = `pricing_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  try { window.localStorage.setItem(ANONYMOUS_ID_STORAGE_KEY, generated); } catch { /* Use the session identity. */ }
+  try { window.localStorage.setItem(ANONYMOUS_ID_STORAGE_KEY, JSON.stringify({ id: generated, expiresAt: Date.now() + WEB_ACTOR_TTL_MS })); } catch { /* Use the session identity. */ }
   return generated;
 }
 
@@ -101,6 +120,21 @@ export default function PricingPage() {
           anonymousId: anonymousId || undefined,
           pricingPageExperimentId: PLG_PRICING_EXPERIMENT_ID,
           pricingPageExperimentVariant: PLG_PRICING_VARIANT,
+          attribution: (() => {
+            try {
+              const attribution = JSON.parse(localStorage.getItem('protovid_web_attribution_v1') || '{}');
+              const stored = {
+                ...Object.fromEntries(Object.entries(attribution.first || {}).map(([key, value]) => [`first_${key}`, value])),
+                ...(attribution.last || {}),
+              };
+              const query = new URLSearchParams(window.location.search);
+              return Object.keys(stored).length ? stored : Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'].flatMap(key => {
+                const value = query.get(key);
+                return value ? [[key, value.slice(0, 100)]] : [];
+              }));
+            }
+            catch { return {}; }
+          })(),
         }),
       });
       const data = await res.json() as {
@@ -195,7 +229,7 @@ export default function PricingPage() {
               </div>
               <div style={{ marginTop: 8, color: '#fff', fontSize: 34, fontWeight: 900 }}>{studioOffer.label}</div>
               <p style={{ minHeight: 50, color: '#c6d4ca', lineHeight: 1.55 }}>For a creator delivering new walkthroughs and revisions every month.</p>
-              {['Unlimited video exports', '1080p and 4K, no watermark', '30-day approval rooms', 'Unlimited external reviewers', 'View, comment, and status analytics'].map(item => (
+              {['Approval rooms stay live for a full year', 'Review links and comments never expire at 30 days', 'Unlimited video exports, 1080p and 4K, no watermark', 'Unlimited external reviewers', 'View, comment, and status analytics'].map(item => (
                 <p key={item} style={{ margin: '9px 0', color: '#e0e9e2', fontSize: 14 }}>✓ {item}</p>
               ))}
             </section>

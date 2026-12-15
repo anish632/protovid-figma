@@ -17,6 +17,7 @@ import {
 } from './smartAnimateMatcher';
 import { getRecommendedPathId } from './uiModel';
 import { buildExportEventId } from './exportAnalytics';
+import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 
 interface ProtoVidExportSettings {
   resolution: '720p' | '1080p' | '4K';
@@ -410,13 +411,24 @@ async function exchangeCheckoutSessionForManagementToken(sessionId?: string, ema
 }
 
 // ---- Usage tracking ----
+// Every plugin event, including those raised in the UI, is built here so they
+// share one identity (stored anonymous ID and saved email), project ID and
+// export context. The UI then delivers the payload over the network.
 let analyticsQueue: Promise<void> = Promise.resolve();
 
-async function trackEvent(eventType: string, metadata?: AnalyticsMetadata) {
+interface TrackEventOptions {
+  // Export-scoped events get an event_id per export so retries and duplicate
+  // messages are counted once. UI interaction events (downloads, clicks) opt
+  // out: repeating them within one export is real behavior.
+  dedupeByExport?: boolean;
+}
+
+async function trackEvent(eventType: TrackedEventType, metadata?: AnalyticsMetadata, options: TrackEventOptions = {}) {
   const exportId = currentExportAttemptId;
   const explicitEventId = typeof metadata?.event_id === 'string' ? metadata.event_id : null;
   const retryAttempt = typeof metadata?.retry_attempt === 'number' ? metadata.retry_attempt : null;
-  const eventId = explicitEventId || buildExportEventId(exportId, eventType, retryAttempt);
+  const eventId = explicitEventId
+    || (options.dedupeByExport === false ? null : buildExportEventId(exportId, eventType, retryAttempt));
   const enrichedMetadata: AnalyticsMetadata = {
     ...(metadata || {}),
     project_id: getOpaqueProjectId(),
@@ -738,7 +750,9 @@ figma.ui.onmessage = async (msg: { type: string; data?: any }) => {
         break;
 
       case 'track-event':
-        await trackEvent(msg.data.eventType, msg.data.metadata);
+        await trackEvent(msg.data.eventType as TrackedEventType, msg.data.metadata, {
+          dedupeByExport: msg.data.dedupeByExport === true,
+        });
         break;
 
       default:
@@ -1097,6 +1111,10 @@ async function handleExportVideo(settings: ProtoVidExportSettings) {
     if (isDevelopment()) {
       console.error('Entitlement check failed:', error);
     }
+    trackEvent('entitlement_error', {
+      stage: 'pre_export_check',
+      reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown',
+    });
     figma.ui.postMessage({
       type: 'entitlement-error',
       data: { message: ENTITLEMENT_VERIFICATION_ERROR }
@@ -1214,6 +1232,13 @@ async function handleValidateLicense(licenseKey: string) {
     : currentEntitlement;
 
   if (entitlement?.isPaid || isValid) {
+    // Anonymous checkout means no email was stored before payment. Persist the
+    // confirmed buyer's email (the license key is their email) so their access
+    // survives across sessions.
+    const licenseEmail = licenseKey.toLowerCase().trim();
+    if (licenseEmail.includes('@')) {
+      await saveEmail(licenseEmail);
+    }
     const savedEmail = await loadEmail();
     const pendingCheckout = await loadPendingCheckout();
     const pendingCheckoutMatchesSavedAccount = Boolean(
@@ -1238,19 +1263,24 @@ async function handleOpenCheckout(email: string, plan?: string, pricingMetadata:
   checkoutInProgress = true;
   try {
     const selectedPlan = plan === 'large_export' ? 'large_export' : 'monthly';
-    const normalizedEmail = email.toLowerCase().trim();
+    // Email is optional now — the plugin opens checkout without it and Stripe's
+    // hosted page collects it. We only reconcile local account state when the
+    // buyer already has an email on file.
+    const normalizedEmail = (email || '').toLowerCase().trim();
     const previousEmail = (await loadEmail())?.toLowerCase().trim();
-    if (previousEmail && previousEmail !== normalizedEmail) {
+    if (normalizedEmail && previousEmail && previousEmail !== normalizedEmail) {
       await clearBillingManagementCapability();
       await clearPendingCheckout();
     }
     trackEvent('checkout_start', { plan: selectedPlan, ...pricingMetadata });
     trackEvent('checkout_started', { plan: selectedPlan, ...pricingMetadata });
 
-    await saveEmail(normalizedEmail);
-    if (previousEmail !== normalizedEmail) {
-      trackEvent('email_captured', { source: 'checkout' });
-      if (!previousEmail) await trackOnboardingCompletedOnce({ source: 'checkout' });
+    if (normalizedEmail) {
+      await saveEmail(normalizedEmail);
+      if (previousEmail !== normalizedEmail) {
+        trackEvent('email_captured', { source: 'checkout' });
+        if (!previousEmail) await trackOnboardingCompletedOnce({ source: 'checkout' });
+      }
     }
 
     const anonymousIdForCheckout = await loadAnonymousId();
@@ -1258,7 +1288,7 @@ async function handleOpenCheckout(email: string, plan?: string, pricingMetadata:
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: normalizedEmail,
+        email: normalizedEmail || null,
         plan: selectedPlan,
         anonymousId: anonymousIdForCheckout,
         offerExperimentId: pricingMetadata.offerExperimentId,
@@ -1479,9 +1509,13 @@ async function handleEncodingComplete(
     if (isDevelopment()) {
       console.error('Export allowance update failed:', error);
     }
-    figma.ui.postMessage({
-      type: 'entitlement-error',
-      data: { message: ENTITLEMENT_VERIFICATION_ERROR }
+    // The video already exists, so the success screen must not turn into an
+    // error. The next export re-checks the allowance server-side; record the
+    // failure so a broken counter shows up in /api/stats instead of silently
+    // disabling the free limit (Sept–Dec 2026).
+    trackEvent('entitlement_error', {
+      stage: 'post_export_commit',
+      reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown',
     });
   } finally {
     exportInProgress = false;
@@ -1516,12 +1550,7 @@ async function handleEncodingComplete(
   // `export_completed` event remains the source of truth going forward.
   trackEvent('export_success', exportMetadata);
   trackEvent('export_succeeded', exportMetadata);
-  if (!isPremium && (currentEntitlement?.freeExportsUsed ?? 0) >= 1) {
-    trackEvent('review_prompt_shown', {
-      trigger: 'success_or_later',
-      ...exportMetadata,
-    });
-  }
+  // `review_prompt_shown` is tracked by the UI when the prompt actually renders.
 
   // Post-export engagement and upsell triggers
   if (!isPremium) {

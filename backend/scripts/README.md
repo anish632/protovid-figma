@@ -159,6 +159,16 @@ npx tsx scripts/all-customers-revenue.ts
 # Copy the numbers into GTM_PRODUCT_AUDIT.md
 ```
 
+### Measure the Example Guides
+```bash
+# Read-only aggregate counts for example-guide views, tagged CTA clicks, and Figma outbound clicks
+npm run analytics:guide-examples
+```
+
+The report covers the trailing 30 days and groups by guide, first/last UTM
+touch, and CTA. It prints browser actor and event counts only; it does not
+include customer identities or infer Figma installs/activations.
+
 ---
 
 ## Security Notes
@@ -198,8 +208,6 @@ Run `npm install` in the backend directory first.
 | `db-revenue-query.sql` | SQL queries for database analysis |
 | `cancel-trial.ts` | Cancel trial subscriptions (existing) |
 | `grant-free-pro.ts` | Grant free Pro access (existing) |
-| `iva_stripe_audit.ts` | Audit Iva's Stripe data (existing) |
-| `iva_cancel_and_refund.ts` | Process Iva's refund (existing) |
 | `predict_trial_outcome.ts` | Predict trial conversion (existing) |
 | `README.md` | This file |
 

@@ -12,9 +12,13 @@ const html = await account.text();
 assert(html.includes('Resolve payments and manage your subscription.'));
 assert(html.includes('https://billing.stripe.com/p/login/'));
 console.log('Production account page and hosted portal link passed.');
+// Customer fixtures are passed in, never committed (this repository is public):
+//   node scripts/verify-billing-deployment.mjs <past-due-email> <canceled-email>
+const [pastDueEmail, canceledEmail] = process.argv.slice(2);
+if (!pastDueEmail || !canceledEmail) throw new Error('Pass a past-due and a canceled customer email as arguments.');
 for (const [email, status, title] of [
-  ['adidush28@gmail.com', 'past_due', 'Your renewal needs attention'],
-  ['arjun.s.s.murthy@gmail.com', 'canceled', 'Your paid subscription has ended'],
+  [pastDueEmail, 'past_due', 'Your renewal needs attention'],
+  [canceledEmail, 'canceled', 'Your paid subscription has ended'],
 ]) {
   const response = await fetch(`${origin}/api/exports/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
   assert.equal(response.status, 200);
@@ -24,7 +28,7 @@ for (const [email, status, title] of [
   assert.equal(data.billingNotice.title, title);
   console.log(`${status}: production entitlement and billing notice passed.`);
 }
-const unpaidCheckout = await fetch(`${origin}/api/billing/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'adidush28@gmail.com', plan: 'monthly' }) });
+const unpaidCheckout = await fetch(`${origin}/api/billing/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: pastDueEmail, plan: 'monthly' }) });
 assert.equal(unpaidCheckout.status, 409);
 assert.equal((await unpaidCheckout.json()).code, 'billing_recovery_required');
 console.log('Past-due duplicate checkout blocked without creating a payment.');
