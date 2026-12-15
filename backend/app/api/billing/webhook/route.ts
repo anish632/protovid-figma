@@ -6,6 +6,7 @@ import { recordEvent } from '@/lib/events';
 import Stripe from 'stripe';
 import { syncBillingRecovery } from '@/lib/billingRecovery';
 import { deliverBillingNotification } from '@/lib/billingNotification';
+import type { AnalyticsEventType } from '@/lib/analyticsEvents';
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
 
     const recordWebhookEvent = (
       email: string,
-      eventType: string,
+      eventType: AnalyticsEventType,
       metadata: Record<string, unknown> = {},
     ) => recordEvent(email, eventType, {
       ...metadata,

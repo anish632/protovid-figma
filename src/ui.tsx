@@ -52,6 +52,7 @@ import {
   CheckoutFeedbackPrompt,
   type CheckoutAbandonReason,
 } from './uiComponents';
+import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 import {
   FREE_RESOLUTION,
   LARGE_FLOW_PASS_ACCESS_DAYS,
@@ -178,13 +179,15 @@ const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
 
 type AnalyticsPayload = {
   email?: string | null;
-  eventType: string;
+  eventType: TrackedEventType;
   pluginVersion?: string;
   metadata?: Record<string, string | number | boolean | null>;
 };
 
 let uiAnalyticsQueue: Promise<void> = Promise.resolve();
 
+// Network delivery for payloads built by the sandbox's trackEvent. The UI is
+// the proven network surface: main-sandbox /api/track calls were being lost.
 function sendAnalyticsEvent(payload: AnalyticsPayload): Promise<void> {
   uiAnalyticsQueue = uiAnalyticsQueue.then(async () => {
     try {
@@ -465,12 +468,7 @@ function App() {
 
   useEffect(() => {
     // Initialize
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: { eventType: 'flow_detection_started', metadata: { source: 'initial' } }
-      }
-    }, '*');
+    trackUiEvent('flow_detection_started', { source: 'initial' }, { dedupeByExport: true });
     parent.postMessage({ pluginMessage: { type: 'init' } }, '*');
 
     // Listen for messages from plugin code
@@ -677,18 +675,7 @@ function App() {
           const exportFrameCount = msg.data.frameCount || stateRef.current.activeExportFrameCount || stateRef.current.frameCount;
           const exportStartedAt = stateRef.current.exportStartedAt || Date.now();
           const emitEncodeTelemetry = (event: EncodeTelemetryEvent) => {
-            parent.postMessage({
-              pluginMessage: {
-                type: 'track-event',
-                data: {
-                  eventType: event.eventType,
-                  metadata: {
-                    ...event.metadata,
-                    export_id: exportAttemptId,
-                  },
-                },
-              },
-            }, '*');
+            trackUiEvent(event.eventType, { ...event.metadata, export_id: exportAttemptId }, { dedupeByExport: true });
           };
           const normalizedFrames = frames.map((f: any) => ({
             imageData: toUint8Array(f.imageData),
@@ -768,20 +755,12 @@ function App() {
             // Determine first error source for smarter safe retry
             const firstWasBackend = firstMessage.startsWith('BACKEND_TRANSCODE:');
 
-            parent.postMessage({
-              pluginMessage: {
-                type: 'track-event',
-                data: {
-                  eventType: 'export_safe_retry_started',
-                  metadata: {
-                    firstErrorSource: firstWasBackend ? 'backend' : 'browser',
-                    attempt_id: exportAttemptId,
-                    originalResolution: exportResolution,
-                    frameCount: exportFrameCount
-                  }
-                }
-              }
-            }, '*');
+            trackUiEvent('export_safe_retry_started', {
+              firstErrorSource: firstWasBackend ? 'backend' : 'browser',
+              attempt_id: exportAttemptId,
+              originalResolution: exportResolution,
+              frameCount: exportFrameCount,
+            }, { dedupeByExport: true });
 
             try {
               usedSafeRetry = true;
@@ -837,20 +816,12 @@ function App() {
                 safeRetryOptions
               );
 
-              parent.postMessage({
-                pluginMessage: {
-                  type: 'track-event',
-                  data: {
-                    eventType: 'export_safe_retry_succeeded',
-                    metadata: {
-                    originalResolution: exportResolution,
-                    frameCount: exportFrameCount,
-                    attempt_id: exportAttemptId,
-                      retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client'
-                    }
-                  }
-                }
-              }, '*');
+              trackUiEvent('export_safe_retry_succeeded', {
+                originalResolution: exportResolution,
+                frameCount: exportFrameCount,
+                attempt_id: exportAttemptId,
+                retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
+              }, { dedupeByExport: true });
 
               await finishExportTransition();
               releaseExportRequest();
@@ -890,20 +861,12 @@ function App() {
               }, '*');
             } catch (safeError: any) {
               const safeMessage = safeError?.message || 'Video encoding failed';
-              parent.postMessage({
-                pluginMessage: {
-                  type: 'track-event',
-                  data: {
-                    eventType: 'export_safe_retry_failed',
-                    metadata: {
-                      frameCount: exportFrameCount,
-                      attempt_id: exportAttemptId,
-                      retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
-                      firstErrorSource: firstWasBackend ? 'backend' : 'browser',
-                    }
-                  }
-                }
-              }, '*');
+              trackUiEvent('export_safe_retry_failed', {
+                frameCount: exportFrameCount,
+                attempt_id: exportAttemptId,
+                retryStrategy: firstWasBackend ? 'client_after_backend' : 'backend_after_client',
+                firstErrorSource: firstWasBackend ? 'backend' : 'browser',
+              }, { dedupeByExport: true });
               // Extract backend error details for better diagnostics
               let backendErrorType: string | null = null;
               let inputSizeMB: number | null = null;
@@ -1093,18 +1056,7 @@ function App() {
     if (!isNoPrototypeSurface || demoStateTrackedRef.current) return;
 
     demoStateTrackedRef.current = true;
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'demo_state_shown',
-          metadata: {
-            surface: state.stage,
-            reason: 'no_prototype'
-          }
-        }
-      }
-    }, '*');
+    trackUiEvent('demo_state_shown', { surface: state.stage, reason: 'no_prototype' }, { dedupeByExport: true });
   }, [state.hasPrototype, state.stage]);
 
   useEffect(() => {
@@ -1122,27 +1074,19 @@ function App() {
 
     if (state.stage === 'setup' && freeLimitHit && !limitPaywallViewedRef.current) {
       limitPaywallViewedRef.current = true;
-      parent.postMessage({
-        pluginMessage: {
-          type: 'track-event',
-          data: {
-            eventType: 'paywall_viewed',
-            metadata: {
-              reason: 'free_limit_hit',
-              trigger: 'free_limit_ui_shown',
-              exportCount: state.entitlement.freeExportsUsed,
-              freeLimit: state.entitlement.freeExportsLimit,
-              free_tier_experiment_id: state.entitlement.freeTierExperimentId || null,
-              pricingVariant: state.pricingVariant,
-              priceLabel: state.monthlyPriceLabel,
-              amountCents: state.monthlyAmountCents,
-              offer_experiment_id: state.offerExperimentId,
-              offer_experiment_variant: state.offerExperimentVariant,
-              primary_offer: state.primaryOffer
-            }
-          }
-        }
-      }, '*');
+      trackUiEvent('paywall_viewed', {
+        reason: 'free_limit_hit',
+        trigger: 'free_limit_ui_shown',
+        exportCount: state.entitlement.freeExportsUsed,
+        freeLimit: state.entitlement.freeExportsLimit,
+        free_tier_experiment_id: state.entitlement.freeTierExperimentId || null,
+        pricingVariant: state.pricingVariant,
+        priceLabel: state.monthlyPriceLabel,
+        amountCents: state.monthlyAmountCents,
+        offer_experiment_id: state.offerExperimentId,
+        offer_experiment_variant: state.offerExperimentVariant,
+        primary_offer: state.primaryOffer,
+      }, { dedupeByExport: true });
     }
   }, [state.entitlement, state.entitlementError, state.isPremium, state.stage, state.hasPrototype, state.userEmail, state.pricingLoadedEmail, state.pricingVariant, state.monthlyPriceLabel, state.monthlyAmountCents, state.offerExperimentId, state.offerExperimentVariant, state.primaryOffer]);
 
@@ -1327,15 +1271,10 @@ function App() {
     const confirmedPlan: CheckoutPlan = plan === 'large_export' ? 'large_export' : 'monthly';
 
     setState(prev => ({ ...prev, stage: 'checking-payment', checkoutState: 'pending' }));
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'payment_poll_started',
-          metadata: { source: sessionId ? 'session_confirm' : 'plugin_poll', plan: confirmedPlan }
-        }
-      }
-    }, '*');
+    trackUiEvent('payment_poll_started', {
+      source: sessionId ? 'session_confirm' : 'plugin_poll',
+      plan: confirmedPlan,
+    }, { dedupeByExport: true });
 
     let attempts = 0;
     const maxAttempts = 20; // 20 * 3s = 60s
@@ -1434,15 +1373,7 @@ function App() {
           error: null,
           paymentCheckAvailable: true
         }));
-        parent.postMessage({
-          pluginMessage: {
-            type: 'track-event',
-            data: {
-              eventType: 'payment_poll_timeout',
-              metadata: { attempts }
-            }
-          }
-        }, '*');
+        trackUiEvent('payment_poll_timeout', { attempts }, { dedupeByExport: true });
         askCheckoutFeedback('poll_timeout', confirmedPlan);
       }
     }, 3000);
@@ -1729,15 +1660,10 @@ function App() {
     // With anonymous checkout there may be no email yet; a pending sessionId is
     // enough to confirm payment.
     if ((!email || !email.includes('@')) && !sessionId) return;
-    parent.postMessage({
-      pluginMessage: {
-        type: 'track-event',
-        data: {
-          eventType: 'payment_status_checked',
-          metadata: { source: 'manual', plan: state.pendingCheckoutPlan || 'monthly' }
-        }
-      }
-    }, '*');
+    trackUiEvent('payment_status_checked', {
+      source: 'manual',
+      plan: state.pendingCheckoutPlan || 'monthly',
+    }, { dedupeByExport: true });
     setState(prev => ({ ...prev, stage: 'checking-payment', paymentCheckAvailable: false }));
     startPaymentPolling(email, state.pendingCheckoutPlan || '', sessionId || '');
   };
@@ -1771,20 +1697,25 @@ function App() {
     parent.postMessage({ pluginMessage: { type: 'open-community-listing' } }, '*');
   };
 
-  const trackUiEvent = (eventType: string, metadata?: Record<string, string | number | boolean | null>) => {
+  // The only way the UI records an event. The plugin sandbox's trackEvent adds
+  // identity, project and export context, then hands the payload back to
+  // sendAnalyticsEvent for delivery.
+  const trackUiEvent = (
+    eventType: TrackedEventType,
+    metadata?: Record<string, string | number | boolean | null>,
+    options: { dedupeByExport?: boolean } = {},
+  ) => {
     const activeExportId = stateRef.current.activeExportAttemptId;
-    const current = stateRef.current;
-    void sendAnalyticsEvent({
-      email: current.userEmail.trim().includes('@') ? current.userEmail.trim().toLowerCase() : null,
-      eventType,
-      pluginVersion: PLUGIN_VERSION,
-      metadata: {
-        ...(current.anonymousId ? { anonymousId: current.anonymousId } : {}),
-        ...(current.projectId ? { project_id: current.projectId } : {}),
-        ...(activeExportId ? { export_id: activeExportId } : {}),
-        ...(metadata || {}),
+    parent.postMessage({
+      pluginMessage: {
+        type: 'track-event',
+        data: {
+          eventType,
+          metadata: { ...(activeExportId ? { export_id: activeExportId } : {}), ...(metadata || {}) },
+          dedupeByExport: options.dedupeByExport === true,
+        },
       },
-    });
+    }, '*');
   };
 
   const handleResolutionChange = (value: string) => {

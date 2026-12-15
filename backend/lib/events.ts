@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import type { AnalyticsEventType } from './analyticsEvents';
 
 function getDB() {
   if (!process.env.NEON_DATABASE_URL) {
@@ -23,7 +24,7 @@ async function ensureEventDedupeTable(sql: ReturnType<typeof getDB>): Promise<vo
 
 export async function recordEvent(
   email: string | null,
-  eventType: string,
+  eventType: AnalyticsEventType,
   metadata: Record<string, unknown> = {},
   pluginVersion = 'backend'
 ) {

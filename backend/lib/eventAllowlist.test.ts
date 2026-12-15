@@ -7,6 +7,8 @@ import { eventTypeSchema } from './validation.js';
 // /api/track rejects any event name missing from eventTypeSchema, and the
 // plugin swallows that failure. Six plugin events (including the v1.3.24
 // auto-connect activation events) were silently dropped this way in 2026.
+// Plugin calls are now type-checked against lib/analyticsEvents.ts; this scan
+// also covers untyped senders such as website pages posting JSON bodies.
 const backendRoot = path.resolve(import.meta.dirname, '..');
 const SOURCE_ROOTS = [
   path.resolve(backendRoot, '../src'),

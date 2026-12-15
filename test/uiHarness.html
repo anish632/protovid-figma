@@ -184,6 +184,12 @@
         }), 50);
       }
 
+      // Like the plugin sandbox's trackEvent: UI events come back as payloads for
+      // the UI to deliver (the UI fills in the plugin version).
+      if (message.type === 'track-event') {
+        send('analytics-event', { email: null, eventType: message.data.eventType, metadata: { anonymousId: 'pv_harness', ...message.data.metadata } });
+      }
+
       if (message.type === 'create-example-prototype') window.__harnessStats.exampleSlug = message.data.slug;
 
       if (message.type === 'scan-prototype' || message.type === 'create-example-prototype') {

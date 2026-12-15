@@ -243,3 +243,18 @@ Website and outbound-click counts from before this deploy are inflated: in
 December 2026 the footer link was "clicked" by 69 of 144 web actors, and
 sitemap probes appeared as page views. Report web metrics before and after the
 deploy separately.
+
+## Event registry and delivery path, release 1.3.30
+
+`lib/analyticsEvents.ts` is the only list of event names.
+- **`TRACKED_EVENT_TYPES`** are what `/api/track` accepts.
+- **`SERVER_EVENT_TYPES`** are recorded directly by the backend.
+- **Type checking:** the plugin imports this file, so `trackEvent`, `trackUiEvent` and `recordEvent` only accept registered names. Add new events here first.
+
+From plugin 1.3.30, every UI event goes through the sandbox's `trackEvent`, which
+builds the payload. The UI then delivers it. Before, most UI events built their
+own payload. Compared with earlier versions:
+
+- **`anonymousId` and `project_id` are always present.** Before, UI events sent before the plugin finished initializing had neither.
+- **`email` is the saved account email.** Before, it was whatever was typed into the email field, even unsaved.
+- **`event_id` deduplication per export** still applies only to export-scoped events (encode telemetry, safe retries, payment polling, `paywall_viewed`, `demo_state_shown`, `flow_detection_started`) and to sandbox events. Repeated UI interactions such as downloads and clicks are still counted every time.

@@ -17,6 +17,7 @@ import {
 } from './smartAnimateMatcher';
 import { getRecommendedPathId } from './uiModel';
 import { buildExportEventId } from './exportAnalytics';
+import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 
 interface ProtoVidExportSettings {
   resolution: '720p' | '1080p' | '4K';
@@ -410,13 +411,24 @@ async function exchangeCheckoutSessionForManagementToken(sessionId?: string, ema
 }
 
 // ---- Usage tracking ----
+// Every plugin event, including those raised in the UI, is built here so they
+// share one identity (stored anonymous ID and saved email), project ID and
+// export context. The UI then delivers the payload over the network.
 let analyticsQueue: Promise<void> = Promise.resolve();
 
-async function trackEvent(eventType: string, metadata?: AnalyticsMetadata) {
+interface TrackEventOptions {
+  // Export-scoped events get an event_id per export so retries and duplicate
+  // messages are counted once. UI interaction events (downloads, clicks) opt
+  // out: repeating them within one export is real behavior.
+  dedupeByExport?: boolean;
+}
+
+async function trackEvent(eventType: TrackedEventType, metadata?: AnalyticsMetadata, options: TrackEventOptions = {}) {
   const exportId = currentExportAttemptId;
   const explicitEventId = typeof metadata?.event_id === 'string' ? metadata.event_id : null;
   const retryAttempt = typeof metadata?.retry_attempt === 'number' ? metadata.retry_attempt : null;
-  const eventId = explicitEventId || buildExportEventId(exportId, eventType, retryAttempt);
+  const eventId = explicitEventId
+    || (options.dedupeByExport === false ? null : buildExportEventId(exportId, eventType, retryAttempt));
   const enrichedMetadata: AnalyticsMetadata = {
     ...(metadata || {}),
     project_id: getOpaqueProjectId(),
@@ -738,7 +750,9 @@ figma.ui.onmessage = async (msg: { type: string; data?: any }) => {
         break;
 
       case 'track-event':
-        await trackEvent(msg.data.eventType, msg.data.metadata);
+        await trackEvent(msg.data.eventType as TrackedEventType, msg.data.metadata, {
+          dedupeByExport: msg.data.dedupeByExport === true,
+        });
         break;
 
       default:
