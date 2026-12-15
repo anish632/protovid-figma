@@ -53,7 +53,6 @@ import {
   type CheckoutAbandonReason,
 } from './uiComponents';
 import type { TrackedEventType } from '../backend/lib/analyticsEvents';
-import type { PROJECT_PASS, STUDIO } from '../backend/lib/planCatalog';
 import {
   FREE_RESOLUTION,
   LARGE_FLOW_PASS_ACCESS_DAYS,
@@ -67,238 +66,24 @@ import {
   EntitlementResponse,
 } from './entitlement';
 
-interface AppState {
-  stage: 'loading' | 'setup' | 'scanning' | 'exporting' | 'complete' | 'checking-payment';
-  hasPrototype: boolean;
-  frameCount: number;
-  unconnectedFrameCount: number;
-  prototypePaths: PrototypePath[];
-  selectedPathId: string;
-  pathSelectionRequired: boolean;
-  pathEnumerationTruncated: boolean;
-  activeExportFrameCount: number;
-  activeExportAttemptId: string | null;
-  entitlement: EntitlementResponse | null;
-  anonymousId: string | null;
-  projectId: string | null;
-  entitlementError: boolean;
-  isPremium: boolean;
-  userEmail: string;
-  paymentCheckAvailable: boolean;
-  pricingVariant: string;
-  monthlyPriceLabel: string;
-  monthlyAmountCents: number;
-  pricingLoadedEmail: string;
-  largeFlowPassAvailable: boolean;
-  largeFlowPassLabel: string;
-  largeFlowPassAmountCents: number;
-  largeFlowPassAccessDays: number;
-  offerExperimentId: string;
-  offerExperimentVariant: 'pro_first' | 'project_pass_first';
-  primaryOffer: 'monthly' | 'large_export';
-  pendingCheckoutUrl: string;
-  pendingCheckoutEmail: string;
-  pendingCheckoutPlan: 'monthly' | 'large_export' | '';
-  pendingCheckoutSessionId: string;
-  trialExpired: boolean;
-  daysSinceFirstExport: number | null;
-  settings: {
-    resolution: '720p' | '1080p' | '4K';
-    format: ExportFormat;
-    showCursor: boolean;
-  };
-  progress: {
-    stage: string;
-    percent: number;
-  };
-  error: string | null;
-  notice: string | null;
-  videoUrl: string | null;
-  downloadFilename: string | null;
-  shareUrl: string | null;
-  ownerShareUrl: string | null;
-  shareState: 'idle' | 'creating' | 'ready' | 'error';
-  outputWidth: number | null;
-  outputHeight: number | null;
-  deliveryProfile: 'requested' | 'fallback' | null;
-  fileSizeBytes: number | null;
-  exportStartedAt: number | null;
-  downloadStarted: boolean;
-  checkoutState: 'idle' | 'opening' | 'pending' | 'success' | 'cancelled' | 'error';
-  restoreState: 'idle' | 'checking' | 'success' | 'error';
-  flowAnalysis: FlowAnalysis | null;
-  savedExport: SavedExportInfo | null;
-}
-
-interface SavedExportInfo {
-  settings: {
-    resolution: Resolution;
-    format: ExportFormat;
-    showCursor: boolean;
-  };
-  selectedPathId?: string;
-  selectedPathFrameIds?: string[];
-  lastSuccessfulExportAt: string;
-  lastSuccessfulExportId: string;
-}
-
-interface PrototypePath {
-  id: string;
-  frameIds: string[];
-  frameCount: number;
-  startNodeId: string;
-  endNodeId: string;
-  startNodeName?: string | null;
-  endNodeName?: string | null;
-  label: string;
-  estimatedDuration?: number;
-  preflight?: {
-    status: 'ready' | 'long_path' | 'split_recommended';
-    message: string | null;
-  };
-  truncated?: boolean;
-  truncationReason?: 'cycle' | null;
-  reliabilityHint?: string;
-}
-
-interface FlowAnalysis {
-  totalFrames?: number;
-  estimatedDuration?: number;
-  hasTransitions?: boolean;
-  pathCount?: number;
-  pathSelectionRequired?: boolean;
-  maxPathFrameCount?: number;
-  pathEnumerationTruncated?: boolean;
-  mixedDimensions?: boolean;
-}
-
-const BACKEND_URL = 'https://protovid.dasgroupllc.com';
+import { BACKEND_URL } from './config';
+import type { AppState, CheckoutPlan, FlowAnalysis, PrototypePath, SavedExportInfo, UpgradeSource } from './ui/state';
+import { sendAnalyticsEvent, type AnalyticsPayload } from './ui/analyticsTransport';
+import { getVoiceRecognitionConstructor, type VoiceRecognition, type VoiceStatus } from './ui/voice';
+import {
+  deriveEntitlementState,
+  formatAccessEnd,
+  getFormatLabel,
+  getFormatMime,
+  normalizeLayerMotion,
+  normalizeTransitionIn,
+  pluralize,
+  toUint8Array,
+} from './ui/helpers';
 import { PLUGIN_VERSION } from './version';
-type UpgradeSource = 'upsell_card' | 'free_limit_paywall' | 'large_flow_pass';
-type CheckoutPlan = typeof PROJECT_PASS.checkoutPlan | typeof STUDIO.monthly.checkoutPlan;
+import { useCheckoutFlow } from './ui/useCheckoutFlow';
+
 const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
-
-type AnalyticsPayload = {
-  email?: string | null;
-  eventType: TrackedEventType;
-  pluginVersion?: string;
-  metadata?: Record<string, string | number | boolean | null>;
-};
-
-let uiAnalyticsQueue: Promise<void> = Promise.resolve();
-
-// Network delivery for payloads built by the sandbox's trackEvent. The UI is
-// the proven network surface: main-sandbox /api/track calls were being lost.
-function sendAnalyticsEvent(payload: AnalyticsPayload): Promise<void> {
-  uiAnalyticsQueue = uiAnalyticsQueue.then(async () => {
-    try {
-      await fetch(`${BACKEND_URL}/api/track`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        keepalive: true,
-        body: JSON.stringify({
-          ...payload,
-          pluginVersion: payload.pluginVersion || PLUGIN_VERSION,
-        }),
-      });
-    } catch (_error) {
-      // Product work must never be blocked by analytics delivery.
-    }
-  });
-  return uiAnalyticsQueue;
-}
-
-type VoiceStatus = 'idle' | 'listening' | 'processing' | 'unsupported' | 'error';
-
-interface VoiceRecognitionEvent {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-}
-
-interface VoiceRecognition {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start: () => void;
-  stop: () => void;
-  onstart: (() => void) | null;
-  onend: (() => void) | null;
-  onresult: ((event: VoiceRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-}
-
-type VoiceRecognitionConstructor = new () => VoiceRecognition;
-
-function getVoiceRecognitionConstructor(): VoiceRecognitionConstructor | null {
-  if (window.isSecureContext === false) return null;
-  const speechWindow = window as typeof window & {
-    SpeechRecognition?: VoiceRecognitionConstructor;
-    webkitSpeechRecognition?: VoiceRecognitionConstructor;
-  };
-  return speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition || null;
-}
-
-function pluralize(count: number, singular: string, plural = `${singular}s`) {
-  return count === 1 ? singular : plural;
-}
-
-function getFormatLabel(format: ExportFormat): string {
-  return format.toUpperCase();
-}
-
-function getFormatMime(format: ExportFormat): string {
-  if (format === 'webm') return 'video/webm';
-  if (format === 'gif') return 'image/gif';
-  return 'video/mp4';
-}
-
-function formatAccessEnd(value?: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return null;
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function deriveEntitlementState(entitlement: EntitlementResponse | null) {
-  return {
-    entitlement,
-    entitlementError: false,
-    isPremium: entitlement?.isPaid ?? false,
-  };
-}
-
-function toUint8Array(data: any): Uint8Array {
-  if (data instanceof Uint8Array) return data;
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  if (ArrayBuffer.isView(data)) {
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  }
-  return new Uint8Array(data);
-}
-
-function normalizeLayerMotion(layer: any) {
-  if (!layer) return layer;
-  return {
-    ...layer,
-    source: layer.source ? {
-      ...layer.source,
-      imageData: layer.source.imageData ? toUint8Array(layer.source.imageData) : undefined,
-    } : layer.source,
-    destination: layer.destination ? {
-      ...layer.destination,
-      imageData: layer.destination.imageData ? toUint8Array(layer.destination.imageData) : undefined,
-    } : layer.destination,
-  };
-}
-
-function normalizeTransitionIn(transition: any) {
-  if (!transition) return null;
-  return {
-    ...transition,
-    smartAnimateLayers: Array.isArray(transition.smartAnimateLayers)
-      ? transition.smartAnimateLayers.map(normalizeLayerMotion)
-      : transition.smartAnimateLayers ?? null,
-  };
-}
 
 function App() {
   const [state, setState] = useState<AppState>({
@@ -369,7 +154,6 @@ function App() {
   const [emailIntent, setEmailIntent] = useState<'checkout' | 'restore' | 'switch' | 'save'>('checkout');
   const [showPostSuccessEmailSave, setShowPostSuccessEmailSave] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState<'unasked' | 'helpful' | 'dismissed'>('unasked');
-  const [checkoutFeedback, setCheckoutFeedback] = useState<{ plan: CheckoutPlan; trigger: 'back_to_setup' | 'poll_timeout' } | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>(() =>
     getVoiceRecognitionConstructor() ? 'idle' : 'unsupported'
   );
@@ -382,8 +166,6 @@ function App() {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const pollTimerRef = useRef<number | null>(null);
-  const pollGenerationRef = useRef(0);
   const checkoutReturnStageRef = useRef<AppState['stage']>('setup');
   const autoDownloadUrlRef = useRef<string | null>(null);
   const demoStateTrackedRef = useRef(false);
@@ -391,7 +173,6 @@ function App() {
   const postExportUpsellTrackedRef = useRef<string | null>(null);
   const shareDeliveryCtaTrackedRef = useRef<string | null>(null);
   const reviewPromptTrackedRef = useRef<string | null>(null);
-  const checkoutFeedbackAskedRef = useRef<string | null>(null);
   const setupIdleTrackedRef = useRef(new Set<number>());
   const lastSetupInteractionRef = useRef<string | null>(null);
   const postSuccessEmailPromptTrackedRef = useRef(false);
@@ -438,11 +219,9 @@ function App() {
     await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
   };
 
-  // Stop polling on unmount
+  // Stop voice recognition on unmount
   useEffect(() => {
     return () => {
-      pollGenerationRef.current += 1;
-      if (pollTimerRef.current) clearInterval(pollTimerRef.current);
       if (voiceRecognitionRef.current) {
         try {
           voiceRecognitionRef.current.stop();
@@ -1265,167 +1044,6 @@ function App() {
     }
   }, [state.stage, state.isPremium, state.userEmail, state.entitlement, state.activeExportFrameCount, state.frameCount, state.activeExportAttemptId]);
 
-  // Auto-poll for payment completion after checkout
-  const startPaymentPolling = (email: string, plan: CheckoutPlan | '' = '', sessionId = '') => {
-    stopPaymentPolling();
-    const pollGeneration = pollGenerationRef.current;
-    const confirmedPlan: CheckoutPlan = plan === 'large_export' ? 'large_export' : 'monthly';
-
-    setState(prev => ({ ...prev, stage: 'checking-payment', checkoutState: 'pending' }));
-    trackUiEvent('payment_poll_started', {
-      source: sessionId ? 'session_confirm' : 'plugin_poll',
-      plan: confirmedPlan,
-    }, { dedupeByExport: true });
-
-    let attempts = 0;
-    const maxAttempts = 20; // 20 * 3s = 60s
-    let requestInFlight = false;
-    let timerId: number | null = null;
-
-    const finishCurrentPoll = () => {
-      if (pollGenerationRef.current !== pollGeneration) return false;
-      pollGenerationRef.current += 1;
-      if (timerId !== null) clearInterval(timerId);
-      if (pollTimerRef.current === timerId) pollTimerRef.current = null;
-      return true;
-    };
-
-    const settlePaymentConfirmed = (confirmedEmail: string, source: string) => {
-      if (!finishCurrentPoll()) return;
-      setCheckoutFeedback(null);
-      trackUiEvent('payment_completed', { source, plan: confirmedPlan });
-      trackUiEvent('payment_confirmed', { source, plan: confirmedPlan });
-      setState(prev => ({
-        ...prev,
-        stage: 'setup',
-        isPremium: true,
-        userEmail: confirmedEmail || prev.userEmail,
-        error: null,
-        paymentCheckAvailable: false,
-        pendingCheckoutUrl: '',
-        pendingCheckoutEmail: '',
-        pendingCheckoutPlan: '',
-        pendingCheckoutSessionId: '',
-        checkoutState: 'success',
-        notice: getPaidAccessActivatedNotice(confirmedPlan),
-      }));
-      // Notify plugin code so it persists the account email and entitlement.
-      parent.postMessage({
-        pluginMessage: { type: 'validate-license', data: { licenseKey: confirmedEmail } }
-      }, '*');
-    };
-
-    timerId = window.setInterval(async () => {
-      if (pollGenerationRef.current !== pollGeneration || requestInFlight) return;
-
-      requestInFlight = true;
-      attempts++;
-
-      try {
-        // Prefer sessionId confirmation: it works even when we never collected an
-        // email up front (Stripe captured it on the hosted checkout page).
-        if (sessionId) {
-          const response = await fetch(`${BACKEND_URL}/api/billing/confirm-session`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sessionId })
-          });
-          if (pollGenerationRef.current !== pollGeneration) return;
-          if (response.ok) {
-            const data = await response.json();
-            const confirmedEmail = typeof data.email === 'string' ? data.email : '';
-            if (data.confirmed && confirmedEmail) {
-              settlePaymentConfirmed(confirmedEmail, 'session_confirm');
-              return;
-            }
-          }
-        }
-
-        // Email fallback: returning buyers, or checkouts resumed without a
-        // sessionId, are still detected by validating the known account email.
-        if (!email) {
-          return;
-        }
-        const response = await fetch(`${BACKEND_URL}/api/validate-license`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ licenseKey: email })
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          if (pollGenerationRef.current !== pollGeneration) return;
-          if (data.valid && data.tier === 'pro') {
-            settlePaymentConfirmed(email, 'plugin_poll');
-            return;
-          }
-        }
-      } catch (_e) {
-        // Network error, keep trying
-      } finally {
-        requestInFlight = false;
-      }
-
-      if (attempts >= maxAttempts) {
-        if (!finishCurrentPoll()) return;
-        setState(prev => ({
-          ...prev,
-          stage: 'setup',
-          error: null,
-          paymentCheckAvailable: true
-        }));
-        trackUiEvent('payment_poll_timeout', { attempts }, { dedupeByExport: true });
-        askCheckoutFeedback('poll_timeout', confirmedPlan);
-      }
-    }, 3000);
-    pollTimerRef.current = timerId;
-  };
-
-  const stopPaymentPolling = () => {
-    pollGenerationRef.current += 1;
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  };
-
-  const askCheckoutFeedback = (trigger: 'back_to_setup' | 'poll_timeout', plan: CheckoutPlan) => {
-    // Ask once per checkout session, never after a confirmed payment.
-    const checkoutKey = stateRef.current.pendingCheckoutSessionId || `${plan}:${trigger}`;
-    if (checkoutFeedbackAskedRef.current === checkoutKey) return;
-    checkoutFeedbackAskedRef.current = checkoutKey;
-    setCheckoutFeedback({ plan, trigger });
-    trackUiEvent('checkout_abandon_prompt_shown', { plan, trigger });
-  };
-
-  const handleCheckoutFeedback = (reason: CheckoutAbandonReason | 'dismissed') => {
-    if (!checkoutFeedback) return;
-    trackUiEvent('checkout_abandon_reason', {
-      reason,
-      plan: checkoutFeedback.plan,
-      trigger: checkoutFeedback.trigger,
-    });
-    setCheckoutFeedback(null);
-  };
-
-  const handleCancelPaymentCheck = () => {
-    stopPaymentPolling();
-    const pendingPlan = state.pendingCheckoutPlan;
-    const plan: CheckoutPlan = pendingPlan === 'large_export' || pendingPlan === 'monthly'
-      ? pendingPlan
-      : upgradePlanRef.current;
-    trackUiEvent('checkout_cancelled', { plan, source: 'back_to_setup' });
-    askCheckoutFeedback('back_to_setup', plan);
-    setState(prev => ({
-      ...prev,
-      stage: checkoutReturnStageRef.current === 'complete' ? 'complete' : 'setup',
-      error: null,
-      paymentCheckAvailable: !!(prev.userEmail || prev.pendingCheckoutSessionId),
-      checkoutState: 'cancelled',
-      notice: 'Checkout was not confirmed. Your flow and settings are unchanged.'
-    }));
-  };
-
   const handleRetryEntitlement = () => {
     setState(prev => ({
       ...prev,
@@ -1718,6 +1336,13 @@ function App() {
       },
     }, '*');
   };
+
+  const {
+    checkoutFeedback,
+    startPaymentPolling,
+    handleCancelPaymentCheck,
+    handleCheckoutFeedback,
+  } = useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanRef, checkoutReturnStageRef });
 
   const handleResolutionChange = (value: string) => {
     lastSetupInteractionRef.current = `resolution:${value}`;

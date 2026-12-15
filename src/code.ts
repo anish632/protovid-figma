@@ -34,6 +34,7 @@ import {
   type PrototypeFrame,
 } from './sandbox/prototypeGraph';
 import { buildExportEventId } from './exportAnalytics';
+import { BACKEND_URL } from './config';
 import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 
 type AnalyticsMetadata = Record<string, unknown>;
@@ -46,7 +47,6 @@ let currentSettings: ProtoVidExportSettings = {
 };
 
 import { PLUGIN_VERSION } from './version';
-const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 const SETUP_GUIDE_URL = `${BACKEND_URL}/guides/first-export`;
 let exportInProgress = false;
 let checkoutInProgress = false;

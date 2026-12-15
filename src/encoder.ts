@@ -6,6 +6,7 @@ import { Muxer as MP4Muxer, ArrayBufferTarget as MP4ArrayBufferTarget, type Muxe
 import { Muxer as WebMMuxer, ArrayBufferTarget as WebMArrayBufferTarget, type MuxerOptions as WebMMuxerOptions } from 'webm-muxer';
 import { BACKEND_MAX_UPLOAD_BYTES, getPayloadPreflight } from './exportPreflight';
 import { PLUGIN_VERSION } from './version';
+import { BACKEND_URL } from './config';
 
 // Screen-level transition metadata captured from prototype reactions. Drives the
 // synthesized "transition effects" (fade/slide) between frames and the
@@ -117,7 +118,6 @@ const FRAME_HOLD_SECONDS = 2;
 // Cap a transition's duration so a misconfigured prototype can't produce a
 // multi-second tween (and balloon frame counts at 4K).
 const MAX_TRANSITION_SECONDS = 1;
-const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 const FALLBACK_PROFILES = [
   {
     name: 'standard',
