@@ -165,7 +165,8 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
 
   const askCheckoutFeedback = (trigger: 'back_to_setup' | 'poll_timeout', plan: CheckoutPlan) => {
     // Ask once per checkout session, never after a confirmed payment.
-    const checkoutKey = stateRef.current.pendingCheckoutSessionId || `${plan}:${trigger}`;
+    const pending = stateRef.current;
+    const checkoutKey = pending.pendingCheckoutSessionId || pending.pendingCheckoutUrl || `${plan}:${trigger}`;
     if (checkoutFeedbackAskedRef.current === checkoutKey) return;
     checkoutFeedbackAskedRef.current = checkoutKey;
     setCheckoutFeedback({ plan, trigger });

@@ -443,8 +443,10 @@ await clickText('Too expensive for this project');
 await waitFor(`!${pluginDocumentExpression()}.body.innerText.includes('What stopped checkout?')`, 'checkout feedback to close');
 await waitForAnalytics(event => event.eventType === 'checkout_abandon_reason' && event.metadata?.reason === 'too_expensive', 'checkout_abandon_reason');
 
+// Only count events from this navigation; an earlier journey also reaches the success screen.
+const analyticsBeforeReviewPrompt = analytics.length;
 await navigate('state=success&frames=3', 'Saved you a screen recording?');
-await waitForAnalytics(event => event.eventType === 'review_prompt_shown', 'review_prompt_shown');
+await waitForAnalytics((event, index) => index >= analyticsBeforeReviewPrompt && event.eventType === 'review_prompt_shown', 'review_prompt_shown');
 
 await navigate('state=checkout-cancelled&frames=3', 'Checkout was not confirmed');
 text = await pluginText();

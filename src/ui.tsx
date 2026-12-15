@@ -1447,7 +1447,8 @@ function App() {
   // the server's export counter, so when counting broke (Sept–Dec 2026) the
   // prompt reached 0 of 142 exporters. The success screen is proof enough.
   const shouldShowReview = !state.isPremium;
-  const reviewPromptVisible = state.stage === 'complete' && shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail;
+  // The checkout question replaces the review prompt while it is showing.
+  const reviewPromptVisible = state.stage === 'complete' && shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail && !checkoutFeedback;
   useEffect(() => {
     if (!reviewPromptVisible || !state.videoUrl || reviewPromptTrackedRef.current === state.videoUrl) return;
     reviewPromptTrackedRef.current = state.videoUrl;
@@ -2350,7 +2351,7 @@ function App() {
             {checkoutFeedback && (
               <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
             )}
-            {reviewPromptVisible && !checkoutFeedback && (
+            {reviewPromptVisible && (
               <ReviewPrompt
                 onReview={handleOpenCommunityListing}
                 onDismiss={handleReviewDismiss}
