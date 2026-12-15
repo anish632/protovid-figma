@@ -6,6 +6,7 @@ import { getSubscription } from '@/lib/storage';
 import { getBillingAccessType, type BillingAccessType } from '@/lib/billingAccess';
 import { createReviewRoom } from '@/lib/reviewStorage';
 import { mediaRateLimit } from '@/lib/rateLimit';
+import { decodeShareHeaderValue } from '@/lib/shareHeaderValue';
 
 export const runtime = 'nodejs';
 
@@ -31,10 +32,10 @@ export async function POST(request: NextRequest) {
     const resolution = request.headers.get('x-resolution') || '720p';
     const frameCount = Number.parseInt(request.headers.get('x-frame-count') || '0', 10);
     const estimatedDurationSeconds = Number.parseFloat(request.headers.get('x-estimated-duration-seconds') || '0');
-    const startFrameName = request.headers.get('x-start-frame-name');
-    const endFrameName = request.headers.get('x-end-frame-name');
+    const startFrameName = decodeShareHeaderValue(request.headers.get('x-start-frame-name'));
+    const endFrameName = decodeShareHeaderValue(request.headers.get('x-end-frame-name'));
     const experimentVariant = normalizeShareExperimentVariant(request.headers.get('x-share-experiment-variant'));
-    const filename = request.headers.get('x-filename');
+    const filename = decodeShareHeaderValue(request.headers.get('x-filename'));
     const contentType = request.headers.get('content-type') || '';
 
     if (!contentType.toLowerCase().includes('video/mp4')) {

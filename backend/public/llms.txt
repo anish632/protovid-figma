@@ -1,50 +1,32 @@
 # ProtoVid
 
-> ProtoVid is a Figma plugin that turns connected prototype flows into polished product demo videos (MP4, WebM, GIF) plus optional shareable review rooms with timestamped feedback, decision briefs, and approval status. No screen recording and no editing timeline.
+> ProtoVid turns connected or unlinked Figma frames into client-ready walkthrough videos, with an optional browser-based review link.
 
-ProtoVid is published by Das Group. It runs inside Figma, reads the prototype connections you already built, and exports the connected path as a downloadable video. It is not a screen recorder, a general video editor, or an interactive prototyping tool.
+ProtoVid is a self-serve Figma plugin. It follows connected prototype paths or connects unlinked frames left to right on the current page. Users can export MP4, WebM, or GIF files without screen recording.
 
-## Key facts
+## Product
 
-- Platform: Figma Community plugin (runs in the Figma sandbox).
-- Output formats: MP4, WebM, GIF (H.264 for MP4).
-- Resolutions: 720p on Free; 1080p and 4K on Project Pass and Studio.
-- Watermark: present on Free exports; removed on Project Pass and Studio.
-- Review rooms: browser-based links with a generated decision brief, timestamped comments, and approval / change-request status. No separate AI account required.
-- Install: https://www.figma.com/community/plugin/1606994616321079154
-- First successful action: Install from Figma Community, open the plugin on a page with a connected prototype flow, choose format and quality, export, and download the video.
+- Install from the [Figma Community plugin listing](https://www.figma.com/community/plugin/1606994616321079154).
+- The free plan includes one watermarked 720p export per month.
+- Project Pass costs $4 once and provides seven days of unlimited 1080p and 4K exports without a watermark.
+- Studio costs $5 per month and provides unlimited 1080p and 4K exports without a watermark. Studio review links stay live for one year.
+- A browser review link can include timestamped comments and an approval or change request. Viewers do not need a Figma account.
+- Review briefs are generated inside ProtoVid from export metadata; no separate AI account is required.
 
-## Pricing
+## Useful pages
 
-- Free: $0 — 1 watermarked 720p export per month.
-- Project Pass: $4 once — 7 days of unlimited 1080p and 4K exports, no watermark, 30-day review rooms, no subscription.
-- Studio: $5/month — one creator account, unlimited external reviewers, unlimited 1080p and 4K exports, no watermark, 30-day review rooms, briefs, and owner analytics.
+- [Product overview](https://protovid.dasgroupllc.com/)
+- [Pricing and billing terms](https://protovid.dasgroupllc.com/pricing)
+- [First export guide](https://protovid.dasgroupllc.com/guides/first-export)
+- [Client delivery example](https://protovid.dasgroupllc.com/guides/examples/client-delivery)
+- [Product walkthrough example](https://protovid.dasgroupllc.com/guides/examples/saas-walkthrough)
+- [Portfolio example](https://protovid.dasgroupllc.com/guides/examples/portfolio-case-study)
+- [Privacy and data handling](https://protovid.dasgroupllc.com/#privacy)
 
-## Best for
+## Purchase path
 
-- App Store and product preview videos
-- SaaS landing-page demos
-- Client walkthroughs and design reviews
-- Portfolio case studies
-- Social reels and launch posts
-- Investor and stakeholder updates
+Choose a plan on the pricing page and complete purchase through the linked secure Stripe Checkout. Current product access is purchased through the website checkout; no separate public API for agent-initiated purchases is offered.
 
-## Not for
+## Support
 
-- Screen recording
-- General video editing
-- Interactive prototyping (ProtoVid reads existing prototypes; it does not build them)
-
-## Privacy
-
-- Scoped to the connected flow on the current Figma page; unrelated files are not scanned.
-- Frames are encoded locally in the plugin when supported; MP4 fallback transcoding sends the fallback payload to ProtoVid's encoding endpoint.
-- Review links expire (Free 7 days, paid 30 days); expired review videos, comments, and owner links are physically deleted by a daily retention cleanup.
-
-## Links
-
-- Home: https://protovid.dasgroupllc.com/
-- Pricing: https://protovid.dasgroupllc.com/pricing
-- Install (Figma Community): https://www.figma.com/community/plugin/1606994616321079154
-- Agent manifest: https://protovid.dasgroupllc.com/.well-known/agent.json
-- Support: support@protovid.app
+For product or billing questions, contact [ProtoVid support](mailto:support@protovid.app).

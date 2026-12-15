@@ -47,6 +47,7 @@ const redesignTrackingEvents = [
   'copy_export_details_clicked',
   'payment_completed',
   'checkout_email_abandoned',
+  'web_page_viewed',
 ] as const;
 
 test('tracking schema accepts redesign analytics events', () => {

@@ -65,5 +65,14 @@ export function getCheckoutEventMetadata(
     pricing_page_experiment_id: session.metadata?.pricing_page_experiment_id || null,
     pricing_page_experiment_variant: session.metadata?.pricing_page_experiment_variant || null,
     ...(session.metadata?.anonymousId ? { anonymousId: session.metadata.anonymousId } : {}),
+    ...Object.fromEntries(
+      [
+        'utm_source', 'utm_medium', 'utm_campaign', 'utm_content',
+        'first_utm_source', 'first_utm_medium', 'first_utm_campaign', 'first_utm_content',
+      ].flatMap((key) => {
+        const value = session.metadata?.[`attribution_${key}`];
+        return value ? [[key, value]] : [];
+      }),
+    ),
   };
 }

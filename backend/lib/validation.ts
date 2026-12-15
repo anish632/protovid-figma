@@ -145,7 +145,20 @@ export const eventTypeSchema = z.enum([
   'license_validate',
   'license_validation',
   'payment_confirmed',
-  'payment_completed'
+  'payment_completed',
+  'web_page_viewed',
+  'guide_example_cta_clicked',
+  // Emitted by plugins since 1.3.24–1.3.27 but rejected until 1.3.29.
+  'setup_frames_autoconnect_requested',
+  'setup_frames_autoconnected',
+  'setup_autoconnect_skipped',
+  'share_delivery_cta_viewed',
+  'checkout_open_attempted',
+  'checkout_open_failed',
+  'entitlement_error',
+  'checkout_abandon_prompt_shown',
+  'checkout_abandon_reason',
+  'export_setup_idle'
 ]);
 
 // Plugin version validation
@@ -221,6 +234,16 @@ export const checkoutRequestSchema = z.object({
   primaryOffer: z.enum(['monthly', 'large_export']).optional(),
   pricingPageExperimentId: z.string().min(1).max(64).optional(),
   pricingPageExperimentVariant: z.enum(['control', 'good_better_best', 'studio_self_serve']).optional(),
+  attribution: z.object({
+    utm_source: z.string().max(100).optional(),
+    utm_medium: z.string().max(100).optional(),
+    utm_campaign: z.string().max(100).optional(),
+    utm_content: z.string().max(100).optional(),
+    first_utm_source: z.string().max(100).optional(),
+    first_utm_medium: z.string().max(100).optional(),
+    first_utm_campaign: z.string().max(100).optional(),
+    first_utm_content: z.string().max(100).optional(),
+  }).optional(),
 });
 
 export const pricingVariantRequestSchema = z.object({

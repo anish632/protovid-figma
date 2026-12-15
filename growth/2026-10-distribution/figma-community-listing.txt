@@ -8,13 +8,13 @@ the most SEO weight. Paste the block below the divider.
 
 ----------------------------------------------------------------------
 
-Turn Figma prototypes into shareable videos — no screen recording.
+Turn connected, multi-screen Figma prototypes into shareable walkthrough videos — no screen recording.
 
 ProtoVid exports your connected Figma frames to a clean MP4, WebM, or GIF walkthrough. No cursor in frame, no notifications, no compression mess — just the prototype, rendered straight from your design.
 
 ▶ WHAT YOU CAN DO
 • Export any connected Figma prototype to video (MP4, WebM, or GIF)
-• Auto-detect the prototype path and sequence frames in order
+• Follow connected prototype paths or connect unlinked frames left to right
 • Choose 720p, 1080p, or 4K output
 • Share a review link — clients watch and leave timestamped, frame-level comments without opening Figma
 • Skip the screen recorder entirely
@@ -34,7 +34,7 @@ Create a review link in one click. Reviewers press play and comment on the exact
 💸 PRICING
 • Free — 1 watermarked 720p export per month
 • Project Pass — $4 for 7 days of unlimited HD/4K exports, no watermark, no subscription
-• Studio — $5/mo for unlimited exports, HD & 4K, no watermark, 30-day review rooms
+• Studio — $5/mo for unlimited exports, HD & 4K, no watermark, review rooms live for one year
 
 Install free, pick your frames, and share your first walkthrough in minutes.
 

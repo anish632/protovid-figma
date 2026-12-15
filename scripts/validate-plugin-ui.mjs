@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 
 const chromePort = process.env.CHROME_PORT || '9222';
+const pluginVersion = (await fs.readFile(new URL('../src/version.ts', import.meta.url), 'utf8'))
+  .match(/PLUGIN_VERSION = '([^']+)'/)?.[1];
 const appOrigin = process.env.PROTOVID_UI_ORIGIN || 'http://127.0.0.1:4173';
 const previewUrl = `${appOrigin}/test/uiHarness.html`;
 
@@ -117,6 +119,15 @@ async function waitFor(predicateExpression, label, timeoutMs = 5000) {
   })`)
     .catch(() => 'unavailable');
   throw new Error(`Timed out waiting for ${label}. Visible UI: ${String(visibleText).slice(0, 800)}`);
+}
+
+async function waitForAnalytics(predicate, label, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (analytics.some(predicate)) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`Timed out waiting for analytics event ${label}`);
 }
 
 function pluginDocumentExpression() {
@@ -299,7 +310,7 @@ await navigate('state=success&frames=3', 'Your MP4 is ready', 400, 700);
 text = await pluginText();
 assert(text.includes('Download file'), 'Success screen is missing its primary download action');
 assert(text.indexOf('Download file') < text.indexOf('Ready to ship this project?'), 'Upgrade appears before the download action');
-assert(text.includes('Copy export details') && text.includes('Export another'), 'Success actions are incomplete');
+assert(text.includes('Copy export details') && text.includes('Export a revision'), 'Success actions are incomplete');
 screenshots.push(await screenshot('400x700-success'));
 
 await navigate('state=detected&frames=3', 'Export free proof');
@@ -323,7 +334,7 @@ await waitFor(
   'single export request',
 );
 await waitForText('Your MP4 is ready');
-await clickText('Export another');
+await clickText('Export a revision');
 await waitForText('Detected flow');
 
 await navigate('state=detected&frames=3', 'Export free proof');
@@ -334,7 +345,7 @@ await waitFor(
   `(() => { const text = ${pluginDocumentExpression()}.body.innerText; return text.includes('Export details copied.') || text.includes('Could not copy automatically.'); })()`,
   'copy-details outcome',
 );
-await clickText('Export another');
+await clickText('Export a revision');
 await waitForText('Detected flow');
 
 await clickText('Account', 'summary');
@@ -356,25 +367,20 @@ await waitForText('No active Project Pass or Studio purchase was found');
 text = await pluginText();
 assert(text.includes('Email address'), 'Failed restore should keep the email capture visible');
 
+// Since 1.3.27 checkout opens without an email step; Stripe collects it.
 await navigate('state=success&frames=5', 'Ready to ship this project?');
-await clickText('Buy Project Pass —');
-await waitForText('Email address');
-assert(!(await pluginText()).includes('Buy Project Pass —'), 'Competing offers remain visible during checkout');
-assert((await pluginText()).includes('No subscription.'), 'Pass terms missing from email step');
-await clickText('Back to plans');
-await waitForText('Buy Project Pass —');
-await clickText('Buy Project Pass —');
-await waitForText('Email address');
-const upgradesBeforeSubmit = analytics.filter(event => event.eventType === 'upgrade_clicked').length;
-await fillEmail('client@');
-assert(await evaluate(`${pluginDocumentExpression()}.querySelector('.email-capture .upgrade-cta').disabled`), 'Incomplete email can start checkout');
-await fillEmail('client@example.com');
-await evaluate(`(() => { const button = ${pluginDocumentExpression()}.querySelector('.email-capture .upgrade-cta'); button.click(); button.click(); })()`);
+assert((await pluginText()).includes('no subscription'), 'Pass terms missing from the offer');
+const upgradesBeforeCheckout = analytics.filter(event => event.eventType === 'upgrade_clicked').length;
+await evaluate(`(() => {
+  const button = [...${pluginDocumentExpression()}.querySelectorAll('button')]
+    .find(candidate => candidate.textContent.includes('Buy Project Pass —'));
+  button.click();
+  button.click();
+})()`);
 await waitForText('Studio is active.');
 assert(await evaluate('window.__harnessStats.checkoutRequests') === 1, 'Double click created duplicate checkouts');
-assert(analytics.filter(event => event.eventType === 'upgrade_clicked').length === upgradesBeforeSubmit, 'Email submission inflated upgrade clicks');
-assert(analytics.some(event => event.eventType === 'checkout_email_submitted'), 'Email submission was not tracked');
-assert(analytics.filter(event => event.eventType === 'checkout_email_submitted').every(event => event.pluginVersion === '1.3.24'), 'Checkout UI events report the wrong release');
+assert(analytics.filter(event => event.eventType === 'upgrade_clicked').length === upgradesBeforeCheckout + 1, 'Double click inflated upgrade clicks');
+assert(analytics.filter(event => event.eventType === 'upgrade_clicked').every(event => event.pluginVersion === pluginVersion), 'Checkout UI events report the wrong release');
 text = await pluginText();
 assert(text.includes('Export client-ready video'), 'Checkout success did not return to a Studio export setup: '+text);
 
@@ -428,6 +434,18 @@ await navigate('state=checkout-pending&frames=3', 'Confirming Studio');
 text = await pluginText();
 assert(text.includes('Back to export setup'), 'Pending checkout is missing a safe return action');
 
+await clickText('Back to export setup');
+await waitForText('What stopped checkout?');
+await waitForAnalytics(event => event.eventType === 'checkout_cancelled', 'checkout_cancelled');
+await waitForAnalytics(event => event.eventType === 'checkout_abandon_prompt_shown', 'checkout_abandon_prompt_shown');
+screenshots.push(await screenshot('400x700-checkout-feedback'));
+await clickText('Too expensive for this project');
+await waitFor(`!${pluginDocumentExpression()}.body.innerText.includes('What stopped checkout?')`, 'checkout feedback to close');
+await waitForAnalytics(event => event.eventType === 'checkout_abandon_reason' && event.metadata?.reason === 'too_expensive', 'checkout_abandon_reason');
+
+await navigate('state=success&frames=3', 'Saved you a screen recording?');
+await waitForAnalytics(event => event.eventType === 'review_prompt_shown', 'review_prompt_shown');
+
 await navigate('state=checkout-cancelled&frames=3', 'Checkout was not confirmed');
 text = await pluginText();
 assert(text.includes('flow and settings are unchanged'), 'Cancelled checkout does not preserve/reassure about setup');
@@ -454,9 +472,10 @@ await navigate('state=one-frame', 'Only one frame is connected');
 await navigate('state=empty', 'No connected prototype flow found');
 assert(await evaluate(`(() => { const doc = ${pluginDocumentExpression()}; return doc.querySelector('.empty-state').getBoundingClientRect().bottom <= doc.querySelector('.empty-screen-wrap > .account-menu').getBoundingClientRect().top; })()`), 'Empty-state controls overlap the account menu');
 screenshots.push(await screenshot('400x700-empty'));
-for (const [slug, label] of [['client-delivery', 'Client booking walkthrough'], ['saas-walkthrough', 'SaaS task-planning demo'], ['portfolio-case-study', 'Portfolio interaction']]) {
+// Client delivery is the recommended example; the others sit in a collapsed picker.
+for (const [slug, label, inPicker] of [['client-delivery', 'Create client booking example', false], ['saas-walkthrough', 'SaaS task-planning demo', true], ['portfolio-case-study', 'Portfolio interaction', true]]) {
   await navigate('state=empty', 'No connected prototype flow found');
-  assert(await evaluate(`${pluginDocumentExpression()}.querySelector('.example-picker').open`), 'Ready-connected examples are hidden');
+  if (inPicker) await clickText('Choose a different example', 'summary');
   await clickText(label);
   await waitForText('Detected flow');
   assert(await evaluate(`window.__harnessStats.exampleSlug === ${JSON.stringify(slug)}`), 'Wrong example requested');
@@ -486,6 +505,8 @@ console.log(JSON.stringify({
     'branching path selection',
     'large and looped flow warnings',
     'checkout opening, pending, cancelled, and error',
+    'checkout abandonment reason',
+    'review prompt after first export',
     'account switching',
     'keyboard focus order and visibility',
     'Studio 4K',

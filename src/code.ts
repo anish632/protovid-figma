@@ -1097,6 +1097,10 @@ async function handleExportVideo(settings: ProtoVidExportSettings) {
     if (isDevelopment()) {
       console.error('Entitlement check failed:', error);
     }
+    trackEvent('entitlement_error', {
+      stage: 'pre_export_check',
+      reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown',
+    });
     figma.ui.postMessage({
       type: 'entitlement-error',
       data: { message: ENTITLEMENT_VERIFICATION_ERROR }
@@ -1491,9 +1495,13 @@ async function handleEncodingComplete(
     if (isDevelopment()) {
       console.error('Export allowance update failed:', error);
     }
-    figma.ui.postMessage({
-      type: 'entitlement-error',
-      data: { message: ENTITLEMENT_VERIFICATION_ERROR }
+    // The video already exists, so the success screen must not turn into an
+    // error. The next export re-checks the allowance server-side; record the
+    // failure so a broken counter shows up in /api/stats instead of silently
+    // disabling the free limit (Sept–Dec 2026).
+    trackEvent('entitlement_error', {
+      stage: 'post_export_commit',
+      reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown',
     });
   } finally {
     exportInProgress = false;
@@ -1528,12 +1536,7 @@ async function handleEncodingComplete(
   // `export_completed` event remains the source of truth going forward.
   trackEvent('export_success', exportMetadata);
   trackEvent('export_succeeded', exportMetadata);
-  if (!isPremium && (currentEntitlement?.freeExportsUsed ?? 0) >= 1) {
-    trackEvent('review_prompt_shown', {
-      trigger: 'success_or_later',
-      ...exportMetadata,
-    });
-  }
+  // `review_prompt_shown` is tracked by the UI when the prompt actually renders.
 
   // Post-export engagement and upsell triggers
   if (!isPremium) {

@@ -166,17 +166,22 @@ export async function findSubscriptionBySubscriptionId(subscriptionId: string): 
   return mapSubscription(result[0]);
 }
 
+type SqlTag = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
+
 export async function consumeFreeExport(
   email: string,
   limit: number,
+  // Injectable so tests can inspect the statement without a database.
+  sql: SqlTag = getDB(),
 ): Promise<Subscription | null> {
-  const sql = getDB();
   const normalized = email.toLowerCase().trim();
   const currentMonth = new Date().toISOString().slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
 
   // Quota validation and consumption happen in one statement. Concurrent
-  // requests cannot both pass the limit using a stale read.
+  // requests cannot both pass the limit using a stale read. Every column in the
+  // conflict clause must be qualified: an unqualified name is ambiguous with
+  // EXCLUDED, and Postgres rejects the whole statement (Sept–Dec 2026 outage).
   const rows = await sql`
     INSERT INTO protovid_subscriptions (
       email,
@@ -207,9 +212,9 @@ export async function consumeFreeExport(
         protovid_subscriptions.tier = 'pro'
         AND (protovid_subscriptions.status IN ('active', 'trialing') OR (
           protovid_subscriptions.status = 'past_due'
-          AND billing_state->>'subscriptionId' = stripe_subscription_id
-          AND billing_state->>'kind' IN ('payment_failed', 'authentication_required')
-          AND (billing_state->>'graceEndsAt')::timestamptz > CURRENT_TIMESTAMP
+          AND protovid_subscriptions.billing_state->>'subscriptionId' = protovid_subscriptions.stripe_subscription_id
+          AND protovid_subscriptions.billing_state->>'kind' IN ('payment_failed', 'authentication_required')
+          AND (protovid_subscriptions.billing_state->>'graceEndsAt')::timestamptz > CURRENT_TIMESTAMP
         ))
       )
       AND (

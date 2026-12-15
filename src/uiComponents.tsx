@@ -636,6 +636,41 @@ export function ReviewPrompt({ onReview, onDismiss }: ReviewPromptProps) {
   );
 }
 
+export const CHECKOUT_ABANDON_REASONS = [
+  { id: 'checking_price', label: 'Just checking the price' },
+  { id: 'too_expensive', label: 'Too expensive for this project' },
+  { id: 'payment_problem', label: "Payment didn't work" },
+  { id: 'later', label: "I'll finish later" },
+] as const;
+
+export type CheckoutAbandonReason = (typeof CHECKOUT_ABANDON_REASONS)[number]['id'];
+
+interface CheckoutFeedbackPromptProps {
+  onAnswer: (reason: CheckoutAbandonReason) => void;
+  onDismiss: () => void;
+}
+
+export function CheckoutFeedbackPrompt({ onAnswer, onDismiss }: CheckoutFeedbackPromptProps) {
+  // Most opened checkouts expire unpaid with no declined charge, so the only
+  // way to learn why is to ask once, right after the buyer comes back.
+  return (
+    <section class="review-prompt review-prompt-strong" aria-labelledby="checkout-feedback-heading">
+      <div class="review-copy">
+        <h2 id="checkout-feedback-heading">What stopped checkout?</h2>
+        <p>One tap helps us improve it.</p>
+      </div>
+      <div class="checkout-feedback-choices">
+        {CHECKOUT_ABANDON_REASONS.map(reason => (
+          <button key={reason.id} class="secondary-button" type="button" onClick={() => onAnswer(reason.id)}>
+            {reason.label}
+          </button>
+        ))}
+      </div>
+      <button class="text-button" type="button" onClick={onDismiss}>Skip</button>
+    </section>
+  );
+}
+
 interface AccountMenuProps {
   isPro: boolean;
   canManage: boolean;

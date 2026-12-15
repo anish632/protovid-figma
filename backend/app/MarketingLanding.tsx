@@ -1,4 +1,11 @@
 import { LARGE_FLOW_PASS, STUDIO_MONTHLY, STUDIO_YEARLY } from '@/lib/pricingExperiment';
+import examples from './guides/examples/examples.json';
+
+const exampleUseCases: Record<string, string> = {
+  'client-delivery': 'Client delivery',
+  'saas-walkthrough': 'Product walkthrough',
+  'portfolio-case-study': 'Portfolio case study',
+};
 
 export default function MarketingLanding() {
   const monthlyPriceLabel = STUDIO_MONTHLY.label.replace('/mo', '/month');
@@ -17,7 +24,7 @@ export default function MarketingLanding() {
     url: siteUrl,
     downloadUrl: 'https://www.figma.com/community/plugin/1606994616321079154',
     installUrl: 'https://www.figma.com/community/plugin/1606994616321079154',
-    softwareVersion: '1.3.26',
+    softwareVersion: '1.3.28',
     image: `${siteUrl}/logo128x128.png`,
     screenshot: `${siteUrl}/logo128x128.png`,
     publisher: { '@id': `${siteUrl}/#organization` },
@@ -124,6 +131,7 @@ export default function MarketingLanding() {
             <div className="nav-links">
               <a href="#features">Features</a>
               <a href="#how-it-works">How it works</a>
+              <a href="#examples">Examples</a>
               <a href="#faq">FAQ</a>
               <a href="#pricing">Pricing</a>
               <a href="/api/referrals/figma?source=marketing_landing" className="btn btn-primary">Install free</a>
@@ -238,6 +246,56 @@ export default function MarketingLanding() {
               <div className="use-case">Portfolio case studies</div>
               <div className="use-case">Investor updates</div>
             </div>
+          </div>
+        </section>
+
+        <section className="example-library" id="examples">
+          <div className="container">
+            <div className="section-header">
+              <span className="section-label">Free examples</span>
+              <h2 className="section-title">Start with a walkthrough like yours</h2>
+              <p className="section-subtitle">Use the screen copy and connection steps, then adapt the flow to your client delivery, product demo, or portfolio.</p>
+            </div>
+            <div className="example-library-grid">
+              {examples.map((example) => (
+                <article className="example-library-card" key={example.slug}>
+                  <span className="example-library-type">{exampleUseCases[example.slug]}</span>
+                  <h3>{example.title}</h3>
+                  <p>{example.outcome}</p>
+                  <a href={`/guides/examples/${example.slug}`} data-growth-cta={`home-example-${example.slug}`}>
+                    Open the walkthrough <span aria-hidden="true">→</span>
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="share-loop" aria-labelledby="share-loop-title">
+          <div className="container">
+            <div className="section-header">
+              <span className="section-label">Made to travel</span>
+              <h2 className="section-title" id="share-loop-title">Give the work a link people can pass along</h2>
+              <p className="section-subtitle">A walkthrough makes a design easier to see, discuss, and recommend, even when the next person is outside your Figma file.</p>
+            </div>
+            <div className="share-loop-grid">
+              <article className="share-loop-card">
+                <span className="share-loop-step">01 · SHOW</span>
+                <h3>Export the real flow</h3>
+                <p>Turn connected or unlinked frames into a clean MP4, WebM, or GIF that shows the experience in motion.</p>
+              </article>
+              <article className="share-loop-card">
+                <span className="share-loop-step">02 · SHARE</span>
+                <h3>Send it beyond Figma</h3>
+                <p>Share the video or create a browser review link. Viewers can watch without a Figma account.</p>
+              </article>
+              <article className="share-loop-card">
+                <span className="share-loop-step">03 · RESPOND</span>
+                <h3>Make feedback useful</h3>
+                <p>Reviewers can leave timestamped comments and an approval or change request, giving the next conversation useful context.</p>
+              </article>
+            </div>
+            <a href="/guides/first-export" className="share-loop-link" data-growth-cta="share-loop-first-export">See how to make your first walkthrough <span aria-hidden="true">→</span></a>
           </div>
         </section>
       

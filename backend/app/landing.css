@@ -886,6 +886,59 @@
     .landing-page .compare-mark[data-win="true"] { color: #86efac; }
     .landing-page .compare-mark[data-win="false"] { color: var(--text-muted); }
 
+    /* ---- Example guides and storyboards ---- */
+    .landing-page .example-library { padding: 88px 0; background: var(--bg); }
+    .landing-page .example-library-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 34px; }
+    .landing-page .example-library-card { min-height: 226px; display: flex; flex-direction: column; align-items: flex-start; padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); }
+    .landing-page .example-library-type, .landing-page .example-related-grid > a > span:first-child { color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .landing-page .example-library-card h3 { margin-top: 14px; color: var(--white); font-size: 19px; line-height: 1.35; }
+    .landing-page .example-library-card p { margin-top: 9px; color: var(--text-muted); font-size: 14px; line-height: 1.65; }
+    .landing-page .example-library-card a { margin-top: auto; padding-top: 18px; color: var(--accent); font-size: 14px; font-weight: 700; }
+    .landing-page .example-library-card a:hover, .landing-page .example-guide-back:hover { color: var(--white); }
+    .landing-page .example-guide-back { display: inline-block; margin: 0 0 30px; color: var(--accent); font-size: 14px; font-weight: 650; }
+    .landing-page .example-project-note { margin-top: 28px; padding: 20px 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); }
+    .landing-page .example-project-note > span { display: block; color: var(--accent); font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    .landing-page .example-project-note strong { display: block; margin-top: 7px; color: var(--white); font-size: 17px; }
+    .landing-page .example-project-note p, .landing-page .example-section-heading > p:last-child { margin-top: 6px; color: var(--text-muted); font-size: 14px; line-height: 1.65; }
+    .landing-page .example-storyboard, .landing-page .example-build, .landing-page .example-use-note { margin-top: 56px; }
+    .landing-page .example-section-heading h2, .landing-page .example-use-note h2 { color: var(--white); font-size: 25px; line-height: 1.25; }
+    .landing-page .example-section-heading .doc-eyebrow { margin-bottom: 10px; }
+    .landing-page .example-frame-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; margin-top: 22px; }
+    .landing-page .example-frame-step { position: relative; min-width: 0; }
+    .landing-page .example-frame-card { min-height: 250px; display: flex; flex-direction: column; align-items: flex-start; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(145deg, rgba(255,255,255,.055), rgba(255,255,255,.018)); }
+    .landing-page .example-frame-number { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: rgba(110,231,183,.12); color: var(--accent); font-size: 12px; font-weight: 800; }
+    .landing-page .example-frame-name { margin-top: 20px; color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .landing-page .example-frame-card h3 { margin-top: 5px; color: var(--white); font-size: 18px; }
+    .landing-page .example-frame-body { margin-top: 8px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+    .landing-page .example-frame-button { margin-top: auto; padding: 7px 10px; border: 1px solid rgba(110,231,183,.28); border-radius: 7px; color: var(--accent); font-size: 11px; font-weight: 700; }
+    .landing-page .example-flow-arrow { position: absolute; top: 50%; right: -23px; z-index: 1; color: var(--accent); font-size: 20px; transform: translateY(-50%); }
+    .landing-page .example-instructions { display: grid; gap: 14px; margin-top: 22px; padding-left: 24px; color: var(--text-muted); }
+    .landing-page .example-instructions li { padding-left: 5px; font-size: 15px; line-height: 1.7; }
+    .landing-page .example-instructions li::marker { color: var(--accent); font-weight: 800; }
+    .landing-page .example-instructions strong { color: var(--white); }
+    .landing-page .example-allowance-note { margin-top: 18px; padding: 15px 18px; border-left: 3px solid var(--accent); background: rgba(110,231,183,.06); color: var(--text-muted); font-size: 13px; line-height: 1.65; }
+    .landing-page .example-use-note { padding-top: 26px; border-top: 1px solid var(--border); }
+    .landing-page .example-use-note p { margin-top: 10px; color: var(--text-muted); font-size: 15px; line-height: 1.7; }
+    .landing-page .example-primary-cta { margin-top: 40px; }
+    .landing-page .example-cta-secondary { margin-top: 18px; color: var(--text-muted); font-size: 13px; }
+    .landing-page .example-cta-secondary a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+    .landing-page .example-related { margin-top: 54px; padding-top: 26px; border-top: 1px solid var(--border); }
+    .landing-page .example-related h2 { color: var(--white); font-size: 20px; }
+    .landing-page .example-related-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+    .landing-page .example-related-grid > a { display: flex; flex-direction: column; gap: 9px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
+    .landing-page .example-related-grid > a strong { color: var(--white); font-size: 15px; line-height: 1.4; }
+    .landing-page .example-related-grid > a .example-related-link { color: var(--accent); font-size: 13px; font-weight: 700; }
+
+    /* ---- Share and review loop ---- */
+    .landing-page .share-loop { padding: 82px 0; background: var(--bg-card); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .landing-page .share-loop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 32px; }
+    .landing-page .share-loop-card { min-height: 190px; padding: 23px; border: 1px solid var(--border); border-radius: 15px; background: var(--bg); }
+    .landing-page .share-loop-step { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+    .landing-page .share-loop-card h3 { margin-top: 18px; color: var(--white); font-size: 18px; line-height: 1.35; }
+    .landing-page .share-loop-card p { margin-top: 9px; color: var(--text-muted); font-size: 14px; line-height: 1.65; }
+    .landing-page .share-loop-link { display: inline-block; margin-top: 25px; color: var(--accent); font-size: 14px; font-weight: 700; }
+    .landing-page .share-loop-link:hover { color: var(--white); }
+
     .landing-page .doc-note { margin-top: 32px; padding: 22px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; }
     .landing-page .doc-note strong { display: block; color: var(--white); font-size: 15px; margin-bottom: 8px; }
     .landing-page .doc-note p { color: var(--text-muted); font-size: 15px; line-height: 1.7; }
@@ -900,4 +953,13 @@
       .landing-page .doc-lead { font-size: 16px; }
       .landing-page .log-category { flex-direction: column; gap: 8px; }
       .landing-page .compare-table tbody th { width: auto; }
+      .landing-page .example-library { padding: 64px 0; }
+      .landing-page .example-library-grid { grid-template-columns: 1fr; }
+      .landing-page .example-frame-flow { grid-template-columns: 1fr; gap: 22px; }
+      .landing-page .example-frame-card { min-height: 205px; }
+      .landing-page .example-flow-arrow { top: auto; right: auto; bottom: -23px; left: 50%; transform: translateX(-50%) rotate(90deg); }
+      .landing-page .example-related-grid { grid-template-columns: 1fr; }
+      .landing-page .share-loop { padding: 64px 0; }
+      .landing-page .share-loop-grid { grid-template-columns: 1fr; }
+      .landing-page .share-loop-card { min-height: 0; }
     }

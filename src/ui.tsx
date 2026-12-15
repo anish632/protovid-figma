@@ -2,6 +2,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { encodeVideo, type EncodeTelemetryEvent } from './encoder';
+import { encodeShareHeaderValue } from './shareHeaderValue';
 import {
   isValidAccountEmail,
   getExportProgressModel,
@@ -48,6 +49,8 @@ import {
   UpgradeChoicePanel,
   PostSuccessEmailSave,
   ReviewPrompt,
+  CheckoutFeedbackPrompt,
+  type CheckoutAbandonReason,
 } from './uiComponents';
 import {
   FREE_RESOLUTION,
@@ -171,6 +174,7 @@ const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 import { PLUGIN_VERSION } from './version';
 type UpgradeSource = 'upsell_card' | 'free_limit_paywall' | 'large_flow_pass';
 type CheckoutPlan = 'monthly' | 'large_export';
+const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
 
 type AnalyticsPayload = {
   email?: string | null;
@@ -361,6 +365,7 @@ function App() {
   const [emailIntent, setEmailIntent] = useState<'checkout' | 'restore' | 'switch' | 'save'>('checkout');
   const [showPostSuccessEmailSave, setShowPostSuccessEmailSave] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState<'unasked' | 'helpful' | 'dismissed'>('unasked');
+  const [checkoutFeedback, setCheckoutFeedback] = useState<{ plan: CheckoutPlan; trigger: 'back_to_setup' | 'poll_timeout' } | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>(() =>
     getVoiceRecognitionConstructor() ? 'idle' : 'unsupported'
   );
@@ -381,6 +386,10 @@ function App() {
   const limitPaywallViewedRef = useRef(false);
   const postExportUpsellTrackedRef = useRef<string | null>(null);
   const shareDeliveryCtaTrackedRef = useRef<string | null>(null);
+  const reviewPromptTrackedRef = useRef<string | null>(null);
+  const checkoutFeedbackAskedRef = useRef<string | null>(null);
+  const setupIdleTrackedRef = useRef(new Set<number>());
+  const lastSetupInteractionRef = useRef<string | null>(null);
   const postSuccessEmailPromptTrackedRef = useRef(false);
   const postSuccessEmailDismissedRef = useRef(false);
   // Users who never get a prototype detected re-refresh several times (median 6
@@ -1262,6 +1271,30 @@ function App() {
     });
   }, [state.stage, state.videoUrl, state.settings.format, state.activeExportFrameCount, state.frameCount, state.isPremium]);
 
+  // A third of actors who reach export setup never press export, and plugin
+  // close can't be tracked reliably. Dwell checkpoints stand in for it: an
+  // actor with a checkpoint but no export_started left from this screen, and
+  // last_interaction says what they touched before leaving.
+  useEffect(() => {
+    if (state.stage !== 'setup' || !state.hasPrototype) return;
+    const timers = SETUP_IDLE_CHECKPOINT_SECONDS
+      .filter(seconds => !setupIdleTrackedRef.current.has(seconds))
+      .map(seconds => window.setTimeout(() => {
+        setupIdleTrackedRef.current.add(seconds);
+        const current = stateRef.current;
+        trackUiEvent('export_setup_idle', {
+          seconds,
+          last_interaction: lastSetupInteractionRef.current,
+          resolution: current.settings.resolution,
+          format: current.settings.format,
+          frameCount: current.frameCount,
+          pathCount: current.prototypePaths.length,
+          isPremium: current.isPremium,
+        });
+      }, seconds * 1000));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [state.stage, state.hasPrototype]);
+
   useEffect(() => {
     // Most free users export only once, so gating the email prompt at 2+
     // exports meant it almost never appeared. Ask after any successful export
@@ -1319,6 +1352,7 @@ function App() {
 
     const settlePaymentConfirmed = (confirmedEmail: string, source: string) => {
       if (!finishCurrentPoll()) return;
+      setCheckoutFeedback(null);
       trackUiEvent('payment_completed', { source, plan: confirmedPlan });
       trackUiEvent('payment_confirmed', { source, plan: confirmedPlan });
       setState(prev => ({
@@ -1409,6 +1443,7 @@ function App() {
             }
           }
         }, '*');
+        askCheckoutFeedback('poll_timeout', confirmedPlan);
       }
     }, 3000);
     pollTimerRef.current = timerId;
@@ -1422,8 +1457,33 @@ function App() {
     }
   };
 
+  const askCheckoutFeedback = (trigger: 'back_to_setup' | 'poll_timeout', plan: CheckoutPlan) => {
+    // Ask once per checkout session, never after a confirmed payment.
+    const checkoutKey = stateRef.current.pendingCheckoutSessionId || `${plan}:${trigger}`;
+    if (checkoutFeedbackAskedRef.current === checkoutKey) return;
+    checkoutFeedbackAskedRef.current = checkoutKey;
+    setCheckoutFeedback({ plan, trigger });
+    trackUiEvent('checkout_abandon_prompt_shown', { plan, trigger });
+  };
+
+  const handleCheckoutFeedback = (reason: CheckoutAbandonReason | 'dismissed') => {
+    if (!checkoutFeedback) return;
+    trackUiEvent('checkout_abandon_reason', {
+      reason,
+      plan: checkoutFeedback.plan,
+      trigger: checkoutFeedback.trigger,
+    });
+    setCheckoutFeedback(null);
+  };
+
   const handleCancelPaymentCheck = () => {
     stopPaymentPolling();
+    const pendingPlan = state.pendingCheckoutPlan;
+    const plan: CheckoutPlan = pendingPlan === 'large_export' || pendingPlan === 'monthly'
+      ? pendingPlan
+      : upgradePlanRef.current;
+    trackUiEvent('checkout_cancelled', { plan, source: 'back_to_setup' });
+    askCheckoutFeedback('back_to_setup', plan);
     setState(prev => ({
       ...prev,
       stage: checkoutReturnStageRef.current === 'complete' ? 'complete' : 'setup',
@@ -1586,6 +1646,7 @@ function App() {
     fromEmailPrompt = false
   ) => {
     if (checkoutRequestLockedRef.current) return;
+    lastSetupInteractionRef.current = `checkout:${plan}`;
     const email = state.userEmail.trim().toLowerCase();
     upgradeSourceRef.current = source;
     upgradePlanRef.current = plan;
@@ -1727,6 +1788,7 @@ function App() {
   };
 
   const handleResolutionChange = (value: string) => {
+    lastSetupInteractionRef.current = `resolution:${value}`;
     trackUiEvent('resolution_selected', {
       resolution: value,
       isPremium: state.isPremium,
@@ -1759,6 +1821,7 @@ function App() {
   };
 
   const handleFormatChange = (format: ExportFormat) => {
+    lastSetupInteractionRef.current = `format:${format}`;
     trackUiEvent('format_interest', {
       format,
       source: 'format_selector',
@@ -1823,10 +1886,20 @@ function App() {
     state.primaryOffer,
     showLargeFlowPassOffer,
   );
-  // Most free users only export once, so the prior `>= 2` gate meant almost no
-  // one saw the review prompt. Ask after the first successful export — the
-  // review prompt is only rendered on the success screen anyway.
-  const shouldShowReview = !state.isPremium && (state.entitlement?.freeExportsUsed ?? 0) >= 1;
+  // Ask after every free user's first successful export. This used to wait for
+  // the server's export counter, so when counting broke (Sept–Dec 2026) the
+  // prompt reached 0 of 142 exporters. The success screen is proof enough.
+  const shouldShowReview = !state.isPremium;
+  const reviewPromptVisible = state.stage === 'complete' && shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail;
+  useEffect(() => {
+    if (!reviewPromptVisible || !state.videoUrl || reviewPromptTrackedRef.current === state.videoUrl) return;
+    reviewPromptTrackedRef.current = state.videoUrl;
+    trackUiEvent('review_prompt_shown', {
+      trigger: 'success_screen',
+      frameCount: completedExportFrameCount,
+      attempt_id: state.activeExportAttemptId,
+    });
+  }, [reviewPromptVisible, state.videoUrl]);
   const isOneTimeAccess = state.entitlement?.billingAccessKind === 'one_time_access';
   const accessEndLabel = formatAccessEnd(state.entitlement?.currentPeriodEnd);
 
@@ -1934,6 +2007,7 @@ function App() {
   const openPathChooser = () => {
     const chooser = document.getElementById('path-chooser') as HTMLDetailsElement | null;
     if (!chooser) return;
+    lastSetupInteractionRef.current = 'path_chooser';
     trackUiEvent('path_selection_prompted', {
       pathCount: state.prototypePaths.length,
       frameCount: state.frameCount,
@@ -2094,11 +2168,11 @@ function App() {
           'Content-Type': getFormatMime(state.settings.format),
           'x-user-email': state.userEmail.trim(),
           ...(state.anonymousId ? { 'x-anonymous-id': state.anonymousId } : {}),
-          'x-filename': state.downloadFilename || `protovid-export.${state.settings.format}`,
+          'x-filename': encodeShareHeaderValue(state.downloadFilename || `protovid-export.${state.settings.format}`),
           'x-resolution': state.settings.resolution,
           'x-frame-count': String(state.activeExportFrameCount || state.frameCount),
-          ...(selectedStartName ? { 'x-start-frame-name': selectedStartName } : {}),
-          ...(selectedEndName ? { 'x-end-frame-name': selectedEndName } : {}),
+          ...(selectedStartName ? { 'x-start-frame-name': encodeShareHeaderValue(selectedStartName) } : {}),
+          ...(selectedEndName ? { 'x-end-frame-name': encodeShareHeaderValue(selectedEndName) } : {}),
           'x-estimated-duration-seconds': String(estimatedDurationSeconds),
           'x-share-experiment-variant': experimentVariant,
         },
@@ -2442,6 +2516,9 @@ function App() {
       )}
       {state.checkoutState === 'opening' && <InlineNotice>Opening secure checkout in your browser…</InlineNotice>}
       {state.checkoutState === 'cancelled' && !state.notice && <InlineNotice>Your flow and settings are unchanged.</InlineNotice>}
+      {checkoutFeedback && (
+        <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
+      )}
     </>
   );
 
@@ -2713,7 +2790,10 @@ function App() {
                   : 'Delivered with a safer compatibility profile. Your selected quality remains unchanged for the next export.'}
               </InlineNotice>
             )}
-            {shouldShowReview && reviewFeedback !== 'dismissed' && !collectEmail && (
+            {checkoutFeedback && (
+              <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
+            )}
+            {reviewPromptVisible && !checkoutFeedback && (
               <ReviewPrompt
                 onReview={handleOpenCommunityListing}
                 onDismiss={handleReviewDismiss}

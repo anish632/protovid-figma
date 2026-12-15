@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
       primaryOffer,
       pricingPageExperimentId,
       pricingPageExperimentVariant,
+      attribution,
     } = checkoutRequestSchema.parse(body);
     const selectedPlan = plan === 'large_export'
       ? 'large_export'
@@ -98,6 +99,7 @@ export async function POST(request: NextRequest) {
       primary_offer: primaryOffer || null,
       pricing_page_experiment_id: pricingPageExperimentId || null,
       pricing_page_experiment_variant: pricingPageExperimentVariant || null,
+      ...(attribution ? Object.fromEntries(Object.entries(attribution).map(([key, value]) => [`attribution_${key}`, value || ''])) : {}),
       ...(anonymousId ? { anonymousId } : {}),
     });
 
@@ -124,6 +126,7 @@ export async function POST(request: NextRequest) {
         primary_offer: primaryOffer || '',
         pricing_page_experiment_id: pricingPageExperimentId || '',
         pricing_page_experiment_variant: pricingPageExperimentVariant || '',
+        ...(attribution ? Object.fromEntries(Object.entries(attribution).map(([key, value]) => [`attribution_${key}`, value || ''])) : {}),
         trial_enabled: 'false',
         ...(anonymousId ? { anonymousId } : {}),
       },
@@ -144,6 +147,7 @@ export async function POST(request: NextRequest) {
         pricing_page_experiment_id: pricingPageExperimentId || null,
         pricing_page_experiment_variant: pricingPageExperimentVariant || null,
         stripe_checkout_session_id: checkoutSession.id,
+        ...(attribution ? Object.fromEntries(Object.entries(attribution).map(([key, value]) => [`attribution_${key}`, value || ''])) : {}),
         ...(anonymousId ? { anonymousId } : {}),
       });
     } catch (eventError) {

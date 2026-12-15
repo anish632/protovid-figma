@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { neon } from '@neondatabase/serverless';
 import { sanitizeError, trackingRequestSchema } from '@/lib/validation';
+import { isAutomatedWebRequest } from '@/lib/botTraffic';
+
+const WEB_EVENT_TYPES = new Set(['web_page_viewed', 'guide_example_cta_clicked']);
 
 let dedupeTableReady: Promise<void> | null = null;
 
@@ -39,6 +42,14 @@ export async function POST(request: NextRequest) {
     const sql = getDB();
     const body = await request.json();
     const { email, eventType, pluginVersion, metadata } = trackingRequestSchema.parse(body);
+
+    // Only website events come from arbitrary browsers; JS-running crawlers
+    // were recording page views (including sitemap probes) as visitors.
+    if (WEB_EVENT_TYPES.has(eventType) && isAutomatedWebRequest(request.headers)) {
+      return NextResponse.json({ success: true, skipped: 'automated' }, {
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
+    }
 
     const eventId = typeof metadata?.event_id === 'string' ? metadata.event_id.slice(0, 255) : null;
     if (eventId) {
