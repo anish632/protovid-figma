@@ -2,10 +2,12 @@
 // Primary: WebCodecs API (VideoEncoder) + mp4-muxer -> H.264 MP4 (no server needed)
 // Fallback: pure-JS MJPEG AVI, then backend FFmpeg transcode to MP4
 
+import { fitWithin } from './frameFit';
 import { Muxer as MP4Muxer, ArrayBufferTarget as MP4ArrayBufferTarget, type MuxerOptions as MP4MuxerOptions } from 'mp4-muxer';
 import { Muxer as WebMMuxer, ArrayBufferTarget as WebMArrayBufferTarget, type MuxerOptions as WebMMuxerOptions } from 'webm-muxer';
 import { BACKEND_MAX_UPLOAD_BYTES, getPayloadPreflight } from './exportPreflight';
 import { PLUGIN_VERSION } from './version';
+import { BACKEND_URL } from './config';
 
 // Screen-level transition metadata captured from prototype reactions. Drives the
 // synthesized "transition effects" (fade/slide) between frames and the
@@ -117,7 +119,6 @@ const FRAME_HOLD_SECONDS = 2;
 // Cap a transition's duration so a misconfigured prototype can't produce a
 // multi-second tween (and balloon frame counts at 4K).
 const MAX_TRANSITION_SECONDS = 1;
-const BACKEND_URL = 'https://protovid.dasgroupllc.com';
 const FALLBACK_PROFILES = [
   {
     name: 'standard',
@@ -385,6 +386,30 @@ function applyEasing(t: number, easing: string): number {
   }
 }
 
+// Draws one screen into the video area at (x, y), filling any space its shape
+// leaves with black so the bars fade and slide along with the screen.
+function drawScreen(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasImageSource,
+  x: number,
+  y: number,
+  boxWidth: number,
+  boxHeight: number
+) {
+  const { width: sourceWidth, height: sourceHeight } = img as { width: number; height: number };
+  const fit = fitWithin(sourceWidth, sourceHeight, boxWidth, boxHeight);
+  ctx.fillStyle = '#000';
+  if (fit.x > 0) {
+    ctx.fillRect(x, y, fit.x, boxHeight);
+    ctx.fillRect(x + fit.x + fit.width, y, fit.x, boxHeight);
+  }
+  if (fit.y > 0) {
+    ctx.fillRect(x, y, boxWidth, fit.y);
+    ctx.fillRect(x, y + fit.y + fit.height, boxWidth, fit.y);
+  }
+  ctx.drawImage(img, x + fit.x, y + fit.y, fit.width, fit.height);
+}
+
 function drawStill(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -395,7 +420,7 @@ function drawStill(
 ) {
   ctx.clearRect(0, 0, width, height);
   ctx.globalAlpha = 1;
-  ctx.drawImage(img, (width - originalWidth) / 2, (height - originalHeight) / 2, originalWidth, originalHeight);
+  drawScreen(ctx, img, (width - originalWidth) / 2, (height - originalHeight) / 2, originalWidth, originalHeight);
 }
 
 function drawTransitionFrame(
@@ -415,9 +440,9 @@ function drawTransitionFrame(
   ctx.globalAlpha = 1;
 
   if (plan.kind === 'crossfade' || plan.kind === 'smart-animate') {
-    ctx.drawImage(prevImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox, oy, originalWidth, originalHeight);
     ctx.globalAlpha = e;
-    ctx.drawImage(curImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, curImg, ox, oy, originalWidth, originalHeight);
     ctx.globalAlpha = 1;
     return;
   }
@@ -433,11 +458,11 @@ function drawTransitionFrame(
   }
 
   if (plan.push) {
-    ctx.drawImage(prevImg, ox - ux * width * e, oy - uy * height * e, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox - ux * width * e, oy - uy * height * e, originalWidth, originalHeight);
   } else {
-    ctx.drawImage(prevImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox, oy, originalWidth, originalHeight);
   }
-  ctx.drawImage(curImg, ox + ux * width * (1 - e), oy + uy * height * (1 - e), originalWidth, originalHeight);
+  drawScreen(ctx, curImg, ox + ux * width * (1 - e), oy + uy * height * (1 - e), originalWidth, originalHeight);
 }
 
 function drawAsset(
@@ -510,7 +535,11 @@ async function renderTimeline(
           const e = applyEasing(linearT, plan.easing);
           drawTransitionFrame(ctx, width, height, originalWidth, originalHeight, prevImg, curImg, plan, e);
 
-          if (plan.kind === 'smart-animate' && plan.smartAnimateLayers && plan.smartAnimateLayers.length > 0) {
+          // Layer positions are in each screen's own pixels, so they only line up
+          // when both screens fill the video at full size. Otherwise crossfade.
+          const layersAlign = [prev, cur].every(screen =>
+            Math.abs(screen.width - originalWidth) < 2 && Math.abs(screen.height - originalHeight) < 2);
+          if (layersAlign && plan.kind === 'smart-animate' && plan.smartAnimateLayers && plan.smartAnimateLayers.length > 0) {
             for (const layer of plan.smartAnimateLayers) {
               const sourceBmp = await getDecodedAsset(layer.source.imageData, bitmapCache);
               const destBmp = await getDecodedAsset(layer.destination.imageData, bitmapCache);
@@ -922,7 +951,7 @@ function writeGifSubBlocks(out: number[], bytes: number[]) {
   out.push(0);
 }
 
-function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
+export function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
   const clearCode = 1 << minCodeSize;
   const endCode = clearCode + 1;
   const output: number[] = [];
@@ -964,7 +993,8 @@ function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
 
     if (nextCode < 4096) {
       dictionary.set(combo, nextCode++);
-      if (nextCode === (1 << codeSize) && codeSize < 12) codeSize++;
+      // Decoders add each entry one code later than this, so widen one entry late.
+      if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
     } else {
       writeCode(clearCode);
       resetDictionary();

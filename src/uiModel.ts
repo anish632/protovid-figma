@@ -12,17 +12,54 @@ export interface PathRecommendationCandidate {
   truncated: boolean;
 }
 
-/** Pick a reliable, short default route while keeping alternate paths available. */
-export function getRecommendedPathId(paths: PathRecommendationCandidate[]): string | null {
-  const reliable = paths
-    .filter(path => !path.truncated && path.preflightStatus === 'ready')
-    .sort((a, b) => a.frameCount - b.frameCount || a.id.localeCompare(b.id));
-  if (reliable[0]) return reliable[0].id;
+// About 24 seconds of video: long enough to tell the story, short enough to
+// encode reliably and be watched to the end.
+const DEFAULT_PATH_MAX_FRAMES = 12;
 
-  const safeFallback = paths
-    .filter(path => !path.truncated)
-    .sort((a, b) => a.frameCount - b.frameCount || a.id.localeCompare(b.id));
-  return safeFallback[0]?.id || null;
+/**
+ * Pick the default route: the one that shows the most distinct screens without
+ * getting long. (It used to be the shortest, which turned branching prototypes
+ * into two-screen videos.) A looping route repeats its last screen, and wins
+ * only when it shows more screens than any route that ends.
+ */
+export function getRecommendedPathId(paths: PathRecommendationCandidate[]): string | null {
+  const ranked = paths.map(path => ({
+    ...path,
+    screens: path.truncated ? path.frameCount - 1 : path.frameCount,
+  }));
+  const compact = ranked
+    .filter(path => path.preflightStatus === 'ready' && path.frameCount <= DEFAULT_PATH_MAX_FRAMES)
+    .sort((a, b) => b.screens - a.screens
+      || Number(a.truncated) - Number(b.truncated)
+      || a.id.localeCompare(b.id));
+  if (compact[0]) return compact[0].id;
+
+  const shortest = ranked.sort((a, b) => a.frameCount - b.frameCount
+    || Number(a.truncated) - Number(b.truncated)
+    || a.id.localeCompare(b.id));
+  return shortest[0]?.id || null;
+}
+
+export interface FramePosition {
+  x: number;
+  y: number;
+  height: number;
+}
+
+/** Reading order: rows top to bottom, each row left to right. */
+export function orderFramesForWalkthrough<T extends FramePosition>(frames: readonly T[]): T[] {
+  const rows: T[][] = [];
+  for (const frame of [...frames].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const row = rows[rows.length - 1];
+    const anchor = row?.[0];
+    // Frames in one row are rarely aligned to the pixel, so half an overlap counts.
+    const overlap = anchor
+      ? Math.min(anchor.y + anchor.height, frame.y + frame.height) - frame.y
+      : 0;
+    if (row && anchor && overlap >= Math.min(anchor.height, frame.height) / 2) row.push(frame);
+    else rows.push([frame]);
+  }
+  return rows.flatMap(row => row.sort((a, b) => a.x - b.x || a.y - b.y));
 }
 
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -123,7 +160,7 @@ export interface ResolutionOptionModel {
   value: Resolution;
   label: Resolution;
   availability: 'included' | 'requires-pro';
-  badge: 'Studio' | null;
+  badge: 'Paid' | null;
   isSelectable: true;
   helperText: string;
 }
@@ -152,7 +189,7 @@ export function getResolutionOptions(plan: PlanTier): ResolutionOptionModel[] {
       value: resolution,
       label: resolution,
       availability: requiresUpgrade ? 'requires-pro' : 'included',
-      badge: requiresUpgrade ? 'Studio' : null,
+      badge: requiresUpgrade ? 'Paid' : null,
       isSelectable: true,
       helperText: requiresUpgrade
         ? 'Project Pass or Studio unlocks HD or 4K without the watermark.'
@@ -314,7 +351,7 @@ export function getExportSummaryCopy({
   const formatLabel = format.toUpperCase();
   const requiresUpgrade = getResolutionSelection(resolution, plan).requiresUpgrade;
   const summary = requiresUpgrade
-    ? [formatLabel, resolution, 'Studio required', 'No watermark']
+    ? [formatLabel, resolution, 'Paid plan', 'No watermark']
     : plan === 'pro'
       ? [formatLabel, resolution, 'Client-ready', 'No watermark']
       : [formatLabel, '720p', 'Free proof', 'Watermark included'];
@@ -383,7 +420,7 @@ export function getCheckoutConfirmCopy(plan: PaidOfferPlan | ''): {
 
 export function getPaidAccessActivatedNotice(plan: PaidOfferPlan | ''): string {
   if (plan === 'large_export') {
-    return 'Project Pass is active. Export this flow in HD or 4K without a watermark.';
+    return 'Project Pass is active. Export this flow without a watermark, in 1080p or 4K.';
   }
   return 'Studio is active. Client-ready resolutions are now available.';
 }

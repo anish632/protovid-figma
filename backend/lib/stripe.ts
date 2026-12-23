@@ -66,7 +66,8 @@ export function buildCheckoutSessionParams(params: {
     mode,
     // When no email is supplied, Stripe Checkout collects it on the hosted page.
     ...(params.customerEmail ? { customer_email: params.customerEmail } : {}),
-    allow_promotion_codes: true,
+    // An empty promo box on a one-time $4 purchase sends buyers off to look for a code.
+    allow_promotion_codes: mode === 'subscription',
     billing_address_collection: 'auto',
     tax_id_collection: { enabled: true },
     success_url: params.successUrl,
@@ -88,6 +89,12 @@ export function buildCheckoutSessionParams(params: {
   }
 
   if (mode === 'payment') {
+    const accessDays = params.metadata?.access_days;
+    sessionParams.custom_text = {
+      submit: {
+        message: `One-time payment${accessDays ? ` for ${accessDays} days of clean 1080p and 4K exports` : ''}. It does not renew. After paying, return to Figma and ProtoVid unlocks automatically.`,
+      },
+    };
     sessionParams.customer_creation = 'always';
   }
 

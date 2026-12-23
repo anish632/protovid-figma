@@ -260,3 +260,20 @@ own payload. Compared with earlier versions:
 - **`anonymousId` and `project_id` are always present.** Before, UI events sent before the plugin finished initializing had neither.
 - **`email` is the saved account email.** Before, it was whatever was typed into the email field, even unsaved.
 - **`event_id` deduplication per export** still applies only to export-scoped events (encode telemetry, safe retries, payment polling, `paywall_viewed`, `demo_state_shown`, `flow_detection_started`) and to sandbox events. Repeated UI interactions such as downloads and clicks are still counted every time.
+
+## Checkout recovery and setup changes, release 1.3.31
+
+No new event names. New metadata on existing events:
+
+| Event | Field | Meaning |
+| --- | --- | --- |
+| `payment_confirmed` | `source: session_recovery` | Paid checkout confirmed on reopening the plugin or returning to it, not by polling |
+| `plugin_opened` | `launch_source` | `relaunch_button` (Figma's "Re-export walkthrough" button) or `plugin_menu` |
+| `export_clicked` | `switched_from_paid_resolution` | The HD resolution someone had picked before taking the free 720p export |
+| `setup_frames_autoconnect_requested`, `setup_frames_autoconnected` | `from_selection` | `true` when only the selected frames are used, `false` for all connectable frames |
+| `flow_detection_started`, `flow_detected`, `flow_detection_failed` | `source: page_change` | Automatic rescan after switching Figma pages |
+
+Breaks in comparability with 1.3.30 and earlier:
+
+- **`payment_poll_timeout`** now means 10 minutes, not 60 seconds. A session whose access has ended stops the check without this event. The timeout version of the "What stopped checkout?" prompt moves with it.
+- **`prototype_path_auto_selected`** now picks the route with the most screens among routes of up to 12 frames, and falls back to the shortest route when none qualifies. If the page has connected Figma flow starting points, only routes from those are considered. Before, it always picked the shortest. Expect a higher `frameCount` on exports from branching prototypes.

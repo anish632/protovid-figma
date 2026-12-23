@@ -7,6 +7,9 @@
 import { getSubscription, setSubscription } from '@/lib/storage';
 import { getStripe } from '@/lib/stripe';
 import { recordEvent } from '@/lib/events';
+import { loadEnv } from './loadEnv.mjs';
+
+loadEnv();
 
 async function cancelTrialSubscription(email: string, force: boolean = false) {
   try {

@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import { TRACKED_EVENT_TYPES } from './analyticsEvents';
+import { CHECKOUT_PLANS } from './planCatalog';
 
 // Email validation schema
 export const emailSchema = z.string().trim()
@@ -95,7 +96,7 @@ export const licenseValidationRequestSchema = z.object({
 
 export const checkoutRequestSchema = z.object({
   email: z.union([emailSchema, z.null()]).optional(),
-  plan: z.enum(['monthly', 'yearly', 'large_export']).optional(),
+  plan: z.enum(CHECKOUT_PLANS).optional(),
   anonymousId: z.string().min(1).max(128).optional(),
   offerExperimentId: z.string().min(1).max(64).optional(),
   offerExperimentVariant: z.enum(['pro_first', 'project_pass_first']).optional(),
@@ -116,7 +117,7 @@ export const checkoutRequestSchema = z.object({
 
 export const pricingVariantRequestSchema = z.object({
   email: emailSchema.optional(),
-  plan: z.enum(['monthly', 'yearly', 'large_export']).optional(),
+  plan: z.enum(CHECKOUT_PLANS).optional(),
   anonymousId: z.string().min(1).max(128).optional(),
 });
 

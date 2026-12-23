@@ -38,8 +38,11 @@ test('one-time checkout creates a reusable Stripe customer', () => {
     successUrl: 'https://example.com/success',
     cancelUrl: 'https://example.com/cancel',
     mode: 'payment',
+    metadata: { access_days: '7' },
   });
 
   assert.equal(params.customer_creation, 'always');
+  assert.equal(params.allow_promotion_codes, false);
+  assert.match(String((params.custom_text?.submit as { message: string }).message), /7 days.*does not renew/);
   assert.equal(params.subscription_data, undefined);
 });

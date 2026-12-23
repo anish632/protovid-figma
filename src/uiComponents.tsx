@@ -1,5 +1,5 @@
 import { ComponentChildren, h } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type {
   ExportFormat,
   ExportProgressModel,
@@ -229,6 +229,7 @@ interface FlowStatusProps {
   estimatedDuration: string;
   allowance: string;
   isPro: boolean;
+  planLabel?: string;
   startName?: string | null;
   endName?: string | null;
   hasIssue?: boolean;
@@ -241,6 +242,7 @@ export function FlowStatus({
   estimatedDuration,
   allowance,
   isPro,
+  planLabel,
   startName,
   endName,
   hasIssue = false,
@@ -264,10 +266,10 @@ export function FlowStatus({
       <div class="flow-meta" aria-label="Flow details">
         <span><strong>{frameCount}</strong> {frameCount === 1 ? 'frame' : 'frames'}</span>
         <span><strong>{estimatedDuration}</strong> estimated</span>
-        <span><PlanBadge pro={isPro} /> {allowance}</span>
+        <span><PlanBadge pro={isPro} label={planLabel} /> {allowance}</span>
       </div>
       {onChoosePath && (
-        <button class="secondary-link" type="button" onClick={onChoosePath}>Choose another start frame</button>
+        <button class="secondary-link" type="button" onClick={onChoosePath}>Choose a different route</button>
       )}
     </SectionCard>
   );
@@ -439,9 +441,11 @@ export function UpgradeChoicePanel({
 interface StickyActionBarProps {
   action: PrimaryActionModel;
   onAction: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }
 
-export function StickyActionBar({ action, onAction }: StickyActionBarProps) {
+export function StickyActionBar({ action, onAction, secondaryLabel, onSecondary }: StickyActionBarProps) {
   return (
     <div class="sticky-action-bar">
       <button
@@ -454,6 +458,9 @@ export function StickyActionBar({ action, onAction }: StickyActionBarProps) {
         {action.label}
       </button>
       <p id="primary-action-helper">{action.supportingText}</p>
+      {secondaryLabel && onSecondary && (
+        <button class="text-button centered sticky-secondary-action" type="button" onClick={onSecondary}>{secondaryLabel}</button>
+      )}
     </div>
   );
 }
@@ -524,7 +531,30 @@ export function FileSummary({ data }: { data: FileSummaryData }) {
   );
 }
 
+interface ExportPreviewProps {
+  url: string;
+  format: ExportFormat;
+}
+
+/** Plays the finished file so it can be checked before it is sent to anyone. */
+export function ExportPreview({ url, format }: ExportPreviewProps) {
+  const [playable, setPlayable] = useState(true);
+  useEffect(() => setPlayable(true), [url]);
+  if (!playable) {
+    return <p class="export-preview-unavailable" role="status">Preview unavailable here. Download the file to check it.</p>;
+  }
+
+  return (
+    <div class="export-preview">
+      {format === 'gif'
+        ? <img src={url} alt="Preview of your exported GIF" onError={() => setPlayable(false)} />
+        : <video src={url} controls muted loop playsInline preload="auto" aria-label="Preview of your exported video" onError={() => setPlayable(false)} />}
+    </div>
+  );
+}
+
 interface UpgradeCardProps {
+  frameCount: number;
   monthlyLabel: string;
   onMonthly: () => void;
   projectPassLabel?: string | null;
@@ -533,6 +563,7 @@ interface UpgradeCardProps {
 }
 
 export function UpgradeCard({
+  frameCount,
   monthlyLabel,
   onMonthly,
   projectPassLabel,
@@ -545,11 +576,11 @@ export function UpgradeCard({
   return (
     <section class="upgrade-card-compact" aria-labelledby="upgrade-heading">
       <span class="upgrade-accent" />
-      <h2 id="upgrade-heading">Ready to ship this project?</h2>
-      <p>Remove the watermark and re-export in HD or 4K. Project Pass covers one client deadline — no subscription required.</p>
+      <h2 id="upgrade-heading">Get this video without the watermark</h2>
+      <p>Same {frameCount} {frameCount === 1 ? 'frame' : 'frames'}, exported again in sharp 1080p or 4K. Your route and settings are saved.</p>
       <div class="plan-comparison">
-        <div><PlanBadge /><span>720p · Watermark · 1 export/month</span></div>
-        <div><PlanBadge pro /><span>1080p and 4K · No watermark</span></div>
+        <div><PlanBadge label="This file" /><span>720p · ProtoVid watermark</span></div>
+        <div><PlanBadge pro label="Paid" /><span>1080p or 4K · No watermark · Unlimited exports</span></div>
       </div>
       <button
         class="upgrade-cta"
@@ -557,7 +588,7 @@ export function UpgradeCard({
         onClick={projectPassFirst && onProjectPass ? onProjectPass : onMonthly}
       >
         {projectPassFirst
-          ? `Buy Project Pass — ${projectPassLabel}`
+          ? `Get the clean version — ${projectPassLabel}`
           : `Start Studio — ${monthlyLabel}`}
       </button>
       {projectPassLabel && onProjectPass && (
@@ -569,7 +600,7 @@ export function UpgradeCard({
           {projectPassFirst ? `Studio — ${monthlyLabel}` : `Project Pass — ${projectPassLabel}`}
         </button>
       )}
-      {projectPassLabel && <p class="stripe-note">Project Pass includes 7 days of unlimited clean exports and review rooms. No subscription.</p>}
+      {projectPassLabel && <p class="stripe-note">Project Pass is a one-time payment for 7 days of unlimited exports, with no subscription.</p>}
       <p class="stripe-note">Secure checkout powered by Stripe.</p>
     </section>
   );
@@ -673,16 +704,17 @@ export function CheckoutFeedbackPrompt({ onAnswer, onDismiss }: CheckoutFeedback
 
 interface AccountMenuProps {
   isPro: boolean;
+  planLabel?: string;
   canManage: boolean;
   onRestore: () => void;
   onUseAnotherEmail: () => void;
   onManage: () => void;
 }
 
-export function AccountMenu({ isPro, canManage, onRestore, onUseAnotherEmail, onManage }: AccountMenuProps) {
+export function AccountMenu({ isPro, planLabel = 'Studio', canManage, onRestore, onUseAnotherEmail, onManage }: AccountMenuProps) {
   return (
     <details class="account-menu">
-      <summary><span>Account</span>{isPro && <PlanBadge pro label="Studio active" />}<Icon name="chevron" size={14} /></summary>
+      <summary><span>Account</span>{isPro && <PlanBadge pro label={`${planLabel} active`} />}<Icon name="chevron" size={14} /></summary>
       <div class="account-menu-panel">
         {!isPro && <button type="button" onClick={onRestore}>Restore purchase</button>}
         <button type="button" onClick={onUseAnotherEmail}>Use another email</button>
@@ -698,10 +730,11 @@ interface EmptyStateProps {
   onOpenGuide: () => void;
   onConnectExistingFrames: () => void;
   unconnectedFrameCount: number;
+  connectSelection: boolean;
   onCreateExample: (slug: string, source: 'recommended' | 'example_picker') => void;
 }
 
-export function EmptyState({ onRefresh, onClose, onOpenGuide, onConnectExistingFrames, unconnectedFrameCount, onCreateExample }: EmptyStateProps) {
+export function EmptyState({ onRefresh, onClose, onOpenGuide, onConnectExistingFrames, unconnectedFrameCount, connectSelection, onCreateExample }: EmptyStateProps) {
   const examples: Array<[string, string]> = [
     ['client-delivery', 'Client booking walkthrough'],
     ['saas-walkthrough', 'SaaS task-planning demo'],
@@ -713,15 +746,19 @@ export function EmptyState({ onRefresh, onClose, onOpenGuide, onConnectExistingF
     <main class="state-screen empty-state" aria-labelledby="empty-heading">
       <div class="empty-preview" aria-hidden="true"><span /><i /><span /></div>
       <p class="state-eyebrow">1 · Detect</p>
-      <h1 id="empty-heading">No connected prototype flow found</h1>
-      <p class="state-description">Start with an editable, connected example to see a finished walkthrough, or connect your own frames in the Prototype tab.</p>
+      <h1 id="empty-heading">{canAutoConnect ? 'Turn these frames into a video' : 'No connected prototype flow found'}</h1>
+      <p class="state-description">{canAutoConnect
+        ? 'They aren’t linked as a prototype yet. ProtoVid can do that for you.'
+        : 'Start with an editable, connected example to see a finished walkthrough, or connect your own frames in the Prototype tab.'}</p>
       {canAutoConnect && (
         <section class="setup-recommendation" aria-labelledby="autoconnect-heading">
           <p class="section-eyebrow">FASTEST FIRST EXPORT</p>
-          <h2 id="autoconnect-heading">Export your {unconnectedFrameCount} frames now</h2>
-          <p>We’ll connect your existing frames left-to-right into one walkthrough, then export. You can rewire the order anytime in the Prototype tab.</p>
+          <h2 id="autoconnect-heading">{connectSelection ? `Use your ${unconnectedFrameCount} selected frames` : `Use all ${unconnectedFrameCount} frames on this page`}</h2>
+          <p>{connectSelection
+            ? 'We’ll link them left to right, row by row. You can check the order before exporting, and undo in Figma.'
+            : 'We’ll link them left to right, row by row. Only want some? Select those frames on the canvas first.'}</p>
           <button class="primary-action" type="button" onClick={onConnectExistingFrames}>
-            Connect {unconnectedFrameCount} frames &amp; export
+            Connect {unconnectedFrameCount} {connectSelection ? 'selected ' : ''}frames
           </button>
         </section>
       )}

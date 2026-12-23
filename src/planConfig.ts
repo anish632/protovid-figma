@@ -1,18 +1,21 @@
-// Pricing tiers
+// Prices, terms and plan identifiers come from the shared catalog in the
+// backend; this file only adds the plugin's copy.
+import { FREE, PAID_RESOLUTIONS, PROJECT_PASS, STUDIO } from '../backend/lib/planCatalog';
+
 export const FREE_PLAN = {
-  name: 'Free',
+  name: FREE.name,
   price: '$0',
-  exports: 1,
-  resolution: '720p',
-  watermark: true,
+  exports: FREE.defaultExportLimit,
+  resolution: FREE.resolution,
+  watermark: FREE.watermark,
   features: ['1 export per month', '720p resolution', 'Watermarked videos']
 } as const;
 
 export const PRO_PLAN = {
-  name: 'Studio',
-  price: '$5/mo',
-  priceDisplay: '$5/mo',
-  priceCents: 500,
+  name: STUDIO.name,
+  price: STUDIO.monthly.priceLabel,
+  priceDisplay: STUDIO.monthly.priceLabel,
+  priceCents: STUDIO.monthly.priceCents,
   exports: 'unlimited',
   resolution: 'HD & 4K',
   watermark: false,
@@ -22,11 +25,11 @@ export const PRO_PLAN = {
 export const LARGE_FLOW_PASS = {
   // Keep the legacy export name for compatibility with saved checkout state.
   // The customer-facing offer is intentionally job-based, not frame-based.
-  name: 'Project Pass',
-  price: '$4 once',
-  priceDisplay: '$4 once',
-  priceCents: 400,
-  accessDays: 7,
+  name: PROJECT_PASS.name,
+  price: PROJECT_PASS.priceLabel,
+  priceDisplay: PROJECT_PASS.priceLabel,
+  priceCents: PROJECT_PASS.priceCents,
+  accessDays: PROJECT_PASS.accessDays,
   frameThreshold: 1,
   features: ['7 days of unlimited exports', 'HD & 4K resolution', 'No watermark', 'No subscription']
 } as const;
@@ -38,8 +41,8 @@ export const LARGE_FLOW_PASS_DISPLAY = LARGE_FLOW_PASS.priceDisplay;
 export const LARGE_FLOW_PASS_CENTS = LARGE_FLOW_PASS.priceCents;
 export const LARGE_FLOW_PASS_ACCESS_DAYS = LARGE_FLOW_PASS.accessDays;
 export const LARGE_FLOW_FRAME_THRESHOLD = LARGE_FLOW_PASS.frameThreshold;
-export const FREE_RESOLUTION = '720p';
-export const PRO_RESOLUTIONS = ['1080p', '4K'] as const;
+export const FREE_RESOLUTION = FREE.resolution;
+export const PRO_RESOLUTIONS = PAID_RESOLUTIONS;
 
 export const PRO_UPGRADE_COPY = {
   upsellHeadline: 'Keep your work live for clients',

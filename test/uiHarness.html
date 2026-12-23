@@ -19,7 +19,8 @@
     const restoreOutcome = params.get('restoreOutcome') || 'success';
     const frameCount = Number(params.get('frames') || (previewState === 'one-frame' ? 1 : 3));
     const plugin = document.getElementById('plugin');
-    const previewVideoUrl = URL.createObjectURL(new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], { type: 'video/mp4' }));
+    // `video=<url>` plays a real file; the default stub is not playable.
+    const previewVideoUrl = params.get('video') || URL.createObjectURL(new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], { type: 'video/mp4' }));
     window.__harnessStats = { exportRequests: 0, checkoutRequests: 0 };
 
     const freeEntitlement = {
@@ -114,7 +115,11 @@
           pathEnumerationTruncated: false,
         },
         savedEmail: isPro || billingKind ? 'designer@example.com' : '',
-        pendingCheckout: null,
+        // `pending=paid|unpaid|expired|ended` mimics reopening the plugin after an email-less checkout.
+        pendingCheckout: params.get('pending') ? {
+          email: '', url: params.get('pending') === 'expired' ? '' : 'https://example.invalid/preview-checkout', plan: 'large_export', sessionId: 'cs_test_preview',
+        } : null,
+        unconnectedFrameCount: hasPrototype ? 0 : Number(params.get('unconnected') || 0),
         entitlement: entitlementUnavailable ? null : isPro ? proEntitlement : freeEntitlement,
         entitlementError: entitlementUnavailable,
         trialExpired: false,
@@ -147,6 +152,17 @@
       if (!message) return;
 
       if (message.type === 'init') {
+        if (params.get('pending')) {
+          const realFetch = plugin.contentWindow.fetch.bind(plugin.contentWindow);
+          plugin.contentWindow.fetch = (url, options) => {
+            if (!String(url).endsWith('/api/billing/confirm-session')) return realFetch(url, options);
+            const paid = params.get('pending') === 'paid';
+            return Promise.resolve(new Response(
+              JSON.stringify(paid ? { confirmed: true, email: 'buyer@example.com' } : { confirmed: false }),
+              { status: paid ? 200 : params.get('pending') === 'ended' ? 410 : 409 },
+            ));
+          };
+        }
         send('init-complete', initPayload());
         if (previewState === 'progress') {
           setTimeout(() => send('preview-state', {
@@ -190,9 +206,17 @@
         send('analytics-event', { email: null, eventType: message.data.eventType, metadata: { anonymousId: 'pv_harness', ...message.data.metadata } });
       }
 
+      if (message.type === 'validate-license') {
+        window.__harnessStats.licenseEmail = message.data.licenseKey;
+        window.__harnessStats.licenseSessionId = message.data.sessionId;
+        send('license-validated', { isValid: true, licenseKey: message.data.licenseKey, entitlement: { ...proEntitlement, billingAccessKind: 'one_time_access' } });
+      }
+
+      if (message.type === 'clear-pending-checkout') window.__harnessStats.clearedCheckout = message.data.sessionId;
+
       if (message.type === 'create-example-prototype') window.__harnessStats.exampleSlug = message.data.slug;
 
-      if (message.type === 'scan-prototype' || message.type === 'create-example-prototype') {
+      if (message.type === 'scan-prototype' || message.type === 'connect-existing-frames' || message.type === 'create-example-prototype') {
         setTimeout(() => send('scan-complete', {
           frames: path.frameIds.map((id, index) => ({ id, name: index === 0 ? 'Home' : `Frame ${index + 1}`, width: 1440, height: 900 })),
           flow: initPayload().flow,
@@ -204,6 +228,7 @@
 
       if (message.type === 'export-video') {
         window.__harnessStats.exportRequests += 1;
+        window.__harnessStats.exportResolution = message.data.resolution;
         send('progress', { stage: 'capturing', percent: 32 });
         setTimeout(() => send('progress', { stage: 'encoding', percent: 68 }), 120);
         setTimeout(() => {

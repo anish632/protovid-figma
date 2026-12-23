@@ -26,9 +26,9 @@ function sourceFiles(dir: string): string[] {
 function emittedEventNames(): Map<string, string> {
   const names = new Map<string, string>();
   const patterns = [
-    /\btrack(?:Ui)?Event\(\s*'([a-z0-9_]+)'/g,
-    /\btrack(?:Ui)?Event\([^,'()]*\?\s*'([a-z0-9_]+)'\s*:\s*'([a-z0-9_]+)'/g,
-    /\beventType:\s*'([a-z0-9_]+)'/g,
+    /\btrack(?:Ui)?Event\(\s*['"]([a-z0-9_]+)['"]/g,
+    /\btrack(?:Ui)?Event\([^,()]*\?\s*['"]([a-z0-9_]+)['"]\s*:\s*['"]([a-z0-9_]+)['"]/g,
+    /\beventType:\s*['"]([a-z0-9_]+)['"]/g,
   ];
   for (const file of SOURCE_ROOTS.flatMap(sourceFiles)) {
     const text = fs.readFileSync(file, 'utf8');

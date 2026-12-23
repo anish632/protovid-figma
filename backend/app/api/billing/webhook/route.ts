@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { retrieveSubscription, verifyWebhook } from '@/lib/stripe';
-import { setSubscription, findSubscriptionByCustomerId, findSubscriptionBySubscriptionId } from '@/lib/storage';
-import { getCheckoutEmail, getCheckoutEventMetadata, getCheckoutSubscriptionUpdate } from '@/lib/checkoutConfirmation';
+import { getSubscription, setSubscription, findSubscriptionByCustomerId, findSubscriptionBySubscriptionId } from '@/lib/storage';
+import { getCheckoutEmail, getCheckoutEventMetadata, getCheckoutSubscriptionUpdate, resolveCheckoutUpdate } from '@/lib/checkoutConfirmation';
 import { recordEvent } from '@/lib/events';
 import Stripe from 'stripe';
 import { syncBillingRecovery } from '@/lib/billingRecovery';
@@ -64,7 +64,8 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        await setSubscription(email, subscriptionUpdate);
+        const resolvedUpdate = resolveCheckoutUpdate(await getSubscription(email), subscriptionUpdate);
+        if (resolvedUpdate) await setSubscription(email, resolvedUpdate);
         const eventMetadata = getCheckoutEventMetadata(session, 'stripe_webhook', 'checkout.session.completed');
         // Anchor the anonymous-to-email identity so the stats funnel sees a
         // single actor across the pre-checkout plugin session and this

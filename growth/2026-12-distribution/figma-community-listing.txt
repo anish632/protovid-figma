@@ -1,0 +1,53 @@
+PROTOVID — FIGMA COMMUNITY LISTING (draft for review; not published)
+Based on the live listing text supplied December 22, 2026.
+Publish together with plugin 1.3.31: the changed lines describe features new in it.
+
+===== NAME (keep the live name) =====
+Export Figma Prototype to Video — ProtoVid
+
+It already leads with the words people search for. The name in manifest.json,
+"ProtoVid - Product Demo Video", is different; do not copy it over the live name.
+
+===== TAGLINE (keep the live tagline) =====
+Turn Figma prototypes into shareable videos — no screen recording.
+
+===== DESCRIPTION (paste from here) =====
+Turn Figma frames into a client-ready walkthrough video — no screen recording and no prototype wiring required.
+
+ProtoVid follows an existing connected prototype flow, or connects unlinked top-level frames for you, row by row. Export MP4, WebM, or GIF directly from Figma, watch the result, then share the video or create a browser review room for comments.
+
+MAKE A WALKTHROUGH
+• Export connected Figma prototype paths to MP4, WebM, or GIF
+• No prototype connections on the page yet? Link your frames in one click: all of them, or just the ones you select
+• Choose 720p, 1080p, or 4K for MP4 and WebM; GIFs are up to 720 pixels
+• Preview the finished video before you send it
+• Re-export from Figma's right-hand panel when the design changes
+• Create browser review rooms with timestamped comments for MP4 exports
+• Deliver a video clients can play without opening your Figma file
+
+USE IT FOR
+• Client handoffs and design approvals
+• Product walkthroughs and launch demos
+• Portfolio case studies
+
+PLANS
+• Free — one watermarked 720p export per month; review rooms stay live for 7 days
+• Project Pass — $4 once; seven days of unlimited 1080p/4K exports without a watermark; review rooms stay live for 30 days
+• Studio — $5/month, recurring until canceled; unlimited 1080p/4K exports without a watermark; review rooms stay live for one year
+
+Try the free export on a real Figma page. Review the downloaded file before sending it to a client.
+===== END OF DESCRIPTION =====
+
+CHANGED FROM THE LIVE DESCRIPTION
+• Intro: "from left to right" is now "for you, row by row"; added "watch the result".
+• Connect frames: one click, whole page or selection (was left to right).
+• Resolutions: 1080p and 4K are for MP4 and WebM; GIFs are capped at 720 pixels.
+• Added: preview before sending, and re-export from the right-hand panel.
+• Review rooms: says they are for MP4 exports, because WebM and GIF have none.
+
+BEFORE PUBLISHING
+• Deploy the backend, then publish plugin 1.3.31.
+• Confirm in Figma that the preview plays; if it does not, remove that line and "watch the result".
+• Check prices and the free limit against the live pricing page.
+• Note the date, plus installs and likes from the Figma publisher dashboard, so
+  the change can be measured against about 65 new plugin users a week.

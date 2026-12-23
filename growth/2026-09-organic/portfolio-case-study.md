@@ -18,8 +18,8 @@ No native Figma file or actual ProtoVid video was created in this session: no ca
 | 02 — Inspect the result | Inspect the result | Design Systems Handbook · Available · Digital edition | Save title |
 | 03 — Save for later | Save for later | Saved reading list · Design Systems Handbook | View reading list |
 
-4. In Prototype, connect the first frame to the second and the second to the third: On click → Navigate to → Dissolve → 300 ms → Ease in and out. Leave the last frame without an outgoing connection. Set the first frame as the flow starting point. Keep all three on this page.
-5. Run ProtoVid, refresh the flow, and confirm all three frames appear in this order. If none appear, inspect the Navigate to destinations; adjacent frames alone are not a flow.
+4. For the fastest setup, leave the three frames unlinked on a page with no other prototype connections, open ProtoVid, select the three frames, and click “Connect 3 selected frames”. It links them left to right. Or connect them yourself in Prototype with On click → Navigate to → Dissolve → 300 ms → Ease in and out.
+5. In ProtoVid, confirm all three frames appear in the intended order. If the story needs a different order, rewire the route in Figma and refresh the flow.
 6. Select MP4, 720p, and a two-second frame duration if the installed version offers that control. Export and download the proof. Record the actual runtime rather than claiming a fixed duration; rendering and transition timing can differ.
 7. Play the entire downloaded file. Check sequence, text, crop, transitions, and watermark. The free plan currently includes one watermarked export each month; choose one example for the free proof. Do not promise three free videos. A failed encode should restore its reserved allowance.
 8. Save the Figma file as your master. Duplicate the page for the next project; replace copy and reconnect any changed destinations. For a clean final export, the displayed Project Pass is $4 once for seven days; Studio is $5/month, recurring until canceled. Check checkout before paying.

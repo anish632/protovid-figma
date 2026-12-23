@@ -309,13 +309,15 @@ screenshots.push(await screenshot('400x700-progress'));
 await navigate('state=success&frames=3', 'Your MP4 is ready', 400, 700);
 text = await pluginText();
 assert(text.includes('Download file'), 'Success screen is missing its primary download action');
-assert(text.indexOf('Download file') < text.indexOf('Ready to ship this project?'), 'Upgrade appears before the download action');
+assert(text.indexOf('Download file') < text.indexOf('Get this video without the watermark'), 'Upgrade appears before the download action');
 assert(text.includes('Copy export details') && text.includes('Export a revision'), 'Success actions are incomplete');
 screenshots.push(await screenshot('400x700-success'));
 
 await navigate('state=detected&frames=3', 'Export free proof');
 await clickText('1080p');
-await waitForText('Buy Project Pass');
+await waitForText('Get clean 1080p — $4 once');
+await waitForText('Export free in 720p instead');
+screenshots.push(await screenshot('400x700-hd-selected'));
 text = await pluginText();
 assert(!text.includes('Email address'), 'Selecting a Studio resolution forced checkout/email capture');
 await clickText('720p');
@@ -368,12 +370,12 @@ text = await pluginText();
 assert(text.includes('Email address'), 'Failed restore should keep the email capture visible');
 
 // Since 1.3.27 checkout opens without an email step; Stripe collects it.
-await navigate('state=success&frames=5', 'Ready to ship this project?');
+await navigate('state=success&frames=5', 'Get this video without the watermark');
 assert((await pluginText()).includes('no subscription'), 'Pass terms missing from the offer');
 const upgradesBeforeCheckout = analytics.filter(event => event.eventType === 'upgrade_clicked').length;
 await evaluate(`(() => {
   const button = [...${pluginDocumentExpression()}.querySelectorAll('button')]
-    .find(candidate => candidate.textContent.includes('Buy Project Pass —'));
+    .find(candidate => candidate.textContent.includes('Get the clean version —'));
   button.click();
   button.click();
 })()`);
@@ -419,7 +421,7 @@ await navigate('state=unsupported&frames=3', 'Some frame content is not supporte
 text = await pluginText();
 assert(text.includes('Review flow'), 'Unsupported-content state is missing its recovery action');
 
-await navigate('state=branching&frames=3', 'Choose another start frame');
+await navigate('state=branching&frames=3', 'Choose a different route');
 await clickText('Home → Settings');
 await waitForText('Export free proof');
 
@@ -443,8 +445,10 @@ await clickText('Too expensive for this project');
 await waitFor(`!${pluginDocumentExpression()}.body.innerText.includes('What stopped checkout?')`, 'checkout feedback to close');
 await waitForAnalytics(event => event.eventType === 'checkout_abandon_reason' && event.metadata?.reason === 'too_expensive', 'checkout_abandon_reason');
 
+// Only count events from this navigation; an earlier journey also reaches the success screen.
+const analyticsBeforeReviewPrompt = analytics.length;
 await navigate('state=success&frames=3', 'Saved you a screen recording?');
-await waitForAnalytics(event => event.eventType === 'review_prompt_shown', 'review_prompt_shown');
+await waitForAnalytics((event, index) => index >= analyticsBeforeReviewPrompt && event.eventType === 'review_prompt_shown', 'review_prompt_shown');
 
 await navigate('state=checkout-cancelled&frames=3', 'Checkout was not confirmed');
 text = await pluginText();
@@ -472,6 +476,47 @@ await navigate('state=one-frame', 'Only one frame is connected');
 await navigate('state=empty', 'No connected prototype flow found');
 assert(await evaluate(`(() => { const doc = ${pluginDocumentExpression()}; return doc.querySelector('.empty-state').getBoundingClientRect().bottom <= doc.querySelector('.empty-screen-wrap > .account-menu').getBoundingClientRect().top; })()`), 'Empty-state controls overlap the account menu');
 screenshots.push(await screenshot('400x700-empty'));
+
+await navigate('state=empty&unconnected=9', 'Connect 9 frames');
+screenshots.push(await screenshot('400x700-connect'));
+await clickText('Connect 9 frames');
+await waitForText('Detected flow');
+assert(await evaluate('window.__harnessStats.exportRequests === 0'), 'Connecting every frame must not consume an export');
+
+await navigate('state=empty&unconnected=9', 'Connect 9 frames');
+await evaluate(`send('connectable-frames', { unconnectedFrameCount: 3, connectSelection: true })`);
+await waitForText('Connect 3 selected frames');
+await clickText('Connect 3 selected frames');
+await waitForText('Detected flow');
+assert(await evaluate('window.__harnessStats.exportRequests === 0'), 'Connecting frames must not consume an export');
+
+// Choosing HD must leave a working route to the free export.
+await navigate('state=detected&frames=3', 'Export free proof');
+await clickText('4K');
+await clickText('Export free in 720p instead');
+await waitForText('Your MP4 is ready');
+assert(await evaluate(`window.__harnessStats.exportResolution === '720p'`), 'Free fallback exported at a paid resolution');
+
+// Checkout opens without an email. A buyer who paid and then closed the plugin
+// must get access on reopening it, without restoring by hand.
+await navigate('state=detected&frames=3&pending=paid', 'Project Pass is active');
+await waitForText('1080p without a watermark');
+assert(!(await pluginText()).includes('Studio'), 'A Project Pass buyer was labelled as a Studio subscriber');
+await waitFor(`window.__harnessStats.licenseEmail === 'buyer@example.com'`, 'recovered purchase saved to the account');
+assert(await evaluate(`window.__harnessStats.licenseSessionId === 'cs_test_preview'`), 'Recovered purchase did not name its Stripe session');
+await waitForAnalytics(event => event.eventType === 'payment_confirmed' && event.metadata?.source === 'session_recovery', 'recovered payment_confirmed');
+await navigate('state=detected&frames=3&pending=unpaid', 'Finish checkout when ready');
+assert((await pluginText()).includes('Export free proof'), 'An unpaid checkout blocked the free export');
+screenshots.push(await screenshot('400x700-resume-checkout'));
+// After 24 hours the link is dead, but the payment can still be checked.
+await navigate('state=detected&frames=3&pending=expired', 'Already paid?');
+await waitForText('Check payment status');
+assert(!(await pluginText()).includes('Resume checkout'), 'An expired checkout link was offered');
+// A checkout whose access has ended is dropped instead of being polled.
+await navigate('state=detected&frames=3&pending=ended', 'Export free proof');
+await waitFor(`window.__harnessStats.clearedCheckout === 'cs_test_preview'`, 'ended checkout cleared');
+assert(!(await pluginText()).includes('Finish checkout when ready'), 'An ended checkout was still offered');
+
 // Client delivery is the recommended example; the others sit in a collapsed picker.
 for (const [slug, label, inPicker] of [['client-delivery', 'Create client booking example', false], ['saas-walkthrough', 'SaaS task-planning demo', true], ['portfolio-case-study', 'Portfolio interaction', true]]) {
   await navigate('state=empty', 'No connected prototype flow found');
@@ -513,6 +558,9 @@ console.log(JSON.stringify({
     'mixed dimensions',
     'single frame',
     'empty flow',
+    'connect unlinked frames, all or selected',
+    'free export after choosing HD',
+    'paid and unpaid checkout recovery on reopen',
   ],
 }, null, 2));
 

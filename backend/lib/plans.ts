@@ -1,4 +1,5 @@
 import { isInBillingGrace, type BillingState } from './billingState';
+import { FREE, PAID_RESOLUTIONS, PROJECT_PASS, STUDIO } from './planCatalog';
 
 function parsePositiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt((value || '').trim(), 10);
@@ -7,24 +8,23 @@ function parsePositiveInteger(value: string | undefined, fallback: number): numb
 
 export const FREE_TIER_EXPORT_LIMIT = parsePositiveInteger(
   process.env.PROTOVID_FREE_EXPORT_LIMIT,
-  1
+  FREE.defaultExportLimit
 );
 
 export const FREE_TIER_EXPERIMENT_ID =
   process.env.PROTOVID_FREE_TIER_EXPERIMENT_ID?.trim() || 'one_export_v1';
 
-export const PRO_PRICE_MONTHLY_DISPLAY = '$5/mo';
-export const PRO_PRICE_MONTHLY_CENTS = 500;
-export const PRO_PRICE_YEARLY_DISPLAY = '$50/yr';
-export const PRO_PRICE_YEARLY_CENTS = 5000;
-// Legacy constant names remain because existing Checkout sessions and plugin
-// builds use `large_flow_pass` internally. The offer customers see is the
-// job-based Project Pass.
-export const LARGE_FLOW_PASS_DISPLAY = '$4 once';
-export const LARGE_FLOW_PASS_CENTS = 400;
-export const LARGE_FLOW_PASS_ACCESS_DAYS = 7;
-export const FREE_RESOLUTION = '720p';
-export const PRO_RESOLUTIONS = ['1080p', '4K'] as const;
+// Prices and terms live in planCatalog.ts. These aliases keep the names the
+// backend already imports: PRO_* is Studio, LARGE_FLOW_PASS_* is Project Pass.
+export const PRO_PRICE_MONTHLY_DISPLAY = STUDIO.monthly.priceLabel;
+export const PRO_PRICE_MONTHLY_CENTS = STUDIO.monthly.priceCents;
+export const PRO_PRICE_YEARLY_DISPLAY = STUDIO.yearly.priceLabel;
+export const PRO_PRICE_YEARLY_CENTS = STUDIO.yearly.priceCents;
+export const LARGE_FLOW_PASS_DISPLAY = PROJECT_PASS.priceLabel;
+export const LARGE_FLOW_PASS_CENTS = PROJECT_PASS.priceCents;
+export const LARGE_FLOW_PASS_ACCESS_DAYS = PROJECT_PASS.accessDays;
+export const FREE_RESOLUTION = FREE.resolution;
+export const PRO_RESOLUTIONS = PAID_RESOLUTIONS;
 
 export const PRO_TIER_EXPORT_LIMIT = 999;
 

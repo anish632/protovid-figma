@@ -8,6 +8,7 @@ const {
   getExperimentPrimaryPlan,
   getExportSummaryCopy,
   getRecommendedPathId,
+  orderFramesForWalkthrough,
   getPrimaryActionModel,
   getProgressStage,
   getRecoverableErrorModel,
@@ -35,16 +36,40 @@ test('reviewer invitation loop ships to every completed share', () => {
   assert.equal(getShareExperimentVariant(null), 'invite_panel');
 });
 
-test('recommended path prefers the shortest reliable route', () => {
+test('recommended path shows the most screens without getting long', () => {
   assert.equal(getRecommendedPathId([
-    { id: 'long', frameCount: 12, preflightStatus: 'long_path', truncated: false },
-    { id: 'short', frameCount: 4, preflightStatus: 'ready', truncated: false },
-    { id: 'loop', frameCount: 2, preflightStatus: 'ready', truncated: true },
-  ]), 'short');
+    { id: 'very-long', frameCount: 30, preflightStatus: 'long_path', truncated: false },
+    { id: 'over-cap', frameCount: 13, preflightStatus: 'ready', truncated: false },
+    { id: 'complete', frameCount: 6, preflightStatus: 'ready', truncated: false },
+    { id: 'short', frameCount: 2, preflightStatus: 'ready', truncated: false },
+  ]), 'complete');
+  assert.equal(getRecommendedPathId([
+    { id: 'huge', frameCount: 60, preflightStatus: 'split_recommended', truncated: false },
+    { id: 'long', frameCount: 14, preflightStatus: 'ready', truncated: false },
+  ]), 'long');
   assert.equal(getRecommendedPathId([
     { id: 'fallback', frameCount: 9, preflightStatus: 'split_recommended', truncated: false },
   ]), 'fallback');
-  assert.equal(getRecommendedPathId([{ id: 'loop', frameCount: 2, preflightStatus: 'ready', truncated: true }]), null);
+  assert.equal(getRecommendedPathId([]), null);
+});
+
+test('back buttons do not hide the main route behind a two-screen loop', () => {
+  assert.equal(getRecommendedPathId([
+    { id: 'back-at-once', frameCount: 3, preflightStatus: 'ready', truncated: true },
+    { id: 'full-loop', frameCount: 6, preflightStatus: 'ready', truncated: true },
+  ]), 'full-loop');
+  // Equal screens shown: prefer the route that ends over the one that loops back.
+  assert.equal(getRecommendedPathId([
+    { id: 'a-loop', frameCount: 5, preflightStatus: 'ready', truncated: true },
+    { id: 'ends', frameCount: 4, preflightStatus: 'ready', truncated: false },
+  ]), 'ends');
+});
+
+test('unlinked frames are ordered row by row, tolerating loose alignment', () => {
+  const frame = (id, x, y, height = 800) => ({ id, x, y, height });
+  const ids = frames => orderFramesForWalkthrough(frames).map(item => item.id);
+  assert.deepEqual(ids([frame('d', 500, 1000), frame('b', 500, 12), frame('c', 0, 1000), frame('a', 0, 30)]), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(ids([frame('2', 0, 900), frame('1', 0, 0), frame('3', 0, 1800)]), ['1', '2', '3']);
 });
 
 test('voice commands map spoken phrases to existing app actions', () => {
@@ -70,8 +95,8 @@ test('Free resolution options identify Pro restrictions without disabling select
     isSelectable,
   })), [
     { value: '720p', availability: 'included', badge: null, isSelectable: true },
-    { value: '1080p', availability: 'requires-pro', badge: 'Studio', isSelectable: true },
-    { value: '4K', availability: 'requires-pro', badge: 'Studio', isSelectable: true },
+    { value: '1080p', availability: 'requires-pro', badge: 'Paid', isSelectable: true },
+    { value: '4K', availability: 'requires-pro', badge: 'Paid', isSelectable: true },
   ]);
 });
 
@@ -208,7 +233,7 @@ test('export summary reflects plan, watermark, and optional estimates', () => {
   assert.equal(getExportSummaryCopy({
     plan: 'free',
     resolution: '4K',
-  }), 'MP4 · 4K · Studio required · No watermark');
+  }), 'MP4 · 4K · Paid plan · No watermark');
 
   assert.equal(getExportSummaryCopy({
     plan: 'pro',

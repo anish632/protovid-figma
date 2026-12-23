@@ -32,13 +32,13 @@ export default async function SuccessPage({
           Payment status
         </div>
         <h1 style={{ fontSize: 'clamp(40px, 6vw, 68px)', lineHeight: 1.02, letterSpacing: 0, margin: 0, color: '#fff' }}>
-          Your ProtoVid access is active.
+          Checkout status
         </h1>
         <div style={{ marginTop: 18 }}>
           <SuccessConfirmation sessionId={sessionId} />
         </div>
         <p style={{ marginTop: 10, fontSize: 18, lineHeight: 1.7, color: '#cbd5e1' }}>
-          Return to Figma. The plugin will detect your payment automatically. Export the final walkthrough, create an approval room, and invite the first reviewer.
+          When payment is confirmed, return to ProtoVid in Figma. The plugin will check your access automatically; you can also choose Check payment status.
         </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', marginTop: 28 }}>
           <Link href="/pricing" style={{
