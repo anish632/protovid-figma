@@ -3,6 +3,8 @@
 // Fallback: pure-JS MJPEG AVI, then backend FFmpeg transcode to MP4
 
 import { fitWithin } from './frameFit';
+import type { SmartAnimateScene } from './smartAnimateMatcher';
+import { collectSceneImages, drawScene, looksSame, mapScreens, type SceneAssets } from './smartAnimateScene';
 import { Muxer as MP4Muxer, ArrayBufferTarget as MP4ArrayBufferTarget, type MuxerOptions as MP4MuxerOptions } from 'mp4-muxer';
 import { Muxer as WebMMuxer, ArrayBufferTarget as WebMArrayBufferTarget, type MuxerOptions as WebMMuxerOptions } from 'webm-muxer';
 import { BACKEND_MAX_UPLOAD_BYTES, getPayloadPreflight } from './exportPreflight';
@@ -10,39 +12,14 @@ import { PLUGIN_VERSION } from './version';
 import { BACKEND_URL } from './config';
 
 // Screen-level transition metadata captured from prototype reactions. Drives the
-// synthesized "transition effects" (fade/slide) between frames and the
-// best-effort Smart Animate layer overlays.
+// synthesized "transition effects" (fade/slide) between frames and
+// Smart Animate layer motion.
 interface TransitionMeta {
   type: string;
   direction?: string;
   duration: number; // seconds
   easing: string;
-  smartAnimateLayers?: SmartAnimateLayerMotion[] | null;
-}
-
-interface LayerBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-interface SmartAnimateLayerMotion {
-  key: string;
-  source: {
-    id: string;
-    bounds: LayerBounds;
-    opacity: number;
-    rotation: number;
-    imageData?: Uint8Array;
-  };
-  destination: {
-    id: string;
-    bounds: LayerBounds;
-    opacity: number;
-    rotation: number;
-    imageData?: Uint8Array;
-  };
+  smartAnimateScene?: SmartAnimateScene | null;
 }
 
 interface FrameInput {
@@ -50,18 +27,6 @@ interface FrameInput {
   width: number;
   height: number;
   exportScale: number;
-  layers: Array<{
-    id: string;
-    name: string;
-    type: string;
-    keyExact: string;
-    keyLoose: string;
-    keyLeaf: string;
-    bounds: LayerBounds;
-    opacity: number;
-    rotation: number;
-    visible: boolean;
-  }>;
   transitionIn?: TransitionMeta | null;
 }
 
@@ -311,16 +276,16 @@ function drawWatermark(ctx: CanvasRenderingContext2D, width: number, height: num
 // ─── Transition effects ──────────────────────────────────────────────────────
 
 interface TransitionPlan {
-  kind: 'crossfade' | 'slide' | 'cut' | 'smart-animate';
+  kind: 'crossfade' | 'slide' | 'cut';
   push: boolean;       // both frames move (PUSH) vs incoming slides over a static one
   direction: string;   // LEFT | RIGHT | TOP | BOTTOM
   frames: number;      // number of tween frames to emit
   easing: string;
-  smartAnimateLayers?: SmartAnimateLayerMotion[] | null;
+  scene?: SmartAnimateScene | null; // replaces the crossfade when it can be drawn
 }
 
-// Map a captured transition to a concrete tween plan. Smart Animate uses a
-// crossfade baseline plus layer overlays when capture data is available.
+// Map a captured transition to a concrete tween plan. Smart Animate is a
+// crossfade unless its layers were captured.
 // Unknown types default to crossfade; INSTANT is a hard cut.
 function planTransition(trans: TransitionMeta | null | undefined): TransitionPlan {
   const none: TransitionPlan = { kind: 'cut', push: false, direction: 'LEFT', frames: 0, easing: 'LINEAR' };
@@ -330,10 +295,8 @@ function planTransition(trans: TransitionMeta | null | undefined): TransitionPla
   switch (trans.type) {
     case 'DISSOLVE':
     case 'SCROLL_ANIMATE':
-      kind = 'crossfade';
-      break;
     case 'SMART_ANIMATE':
-      kind = trans.smartAnimateLayers && trans.smartAnimateLayers.length > 0 ? 'smart-animate' : 'crossfade';
+      kind = 'crossfade';
       break;
     case 'MOVE_IN':
     case 'MOVE_OUT':
@@ -358,7 +321,7 @@ function planTransition(trans: TransitionMeta | null | undefined): TransitionPla
     direction: trans.direction || 'LEFT',
     frames,
     easing: trans.easing || 'EASE_OUT',
-    smartAnimateLayers: trans.smartAnimateLayers || null,
+    scene: trans.type === 'SMART_ANIMATE' ? trans.smartAnimateScene : null,
   };
 }
 
@@ -439,7 +402,7 @@ function drawTransitionFrame(
   ctx.clearRect(0, 0, width, height);
   ctx.globalAlpha = 1;
 
-  if (plan.kind === 'crossfade' || plan.kind === 'smart-animate') {
+  if (plan.kind === 'crossfade') {
     drawScreen(ctx, prevImg, ox, oy, originalWidth, originalHeight);
     ctx.globalAlpha = e;
     drawScreen(ctx, curImg, ox, oy, originalWidth, originalHeight);
@@ -465,34 +428,75 @@ function drawTransitionFrame(
   drawScreen(ctx, curImg, ox + ux * width * (1 - e), oy + uy * height * (1 - e), originalWidth, originalHeight);
 }
 
-function drawAsset(
-  ctx: CanvasRenderingContext2D,
-  image: CanvasImageSource,
-  bounds: LayerBounds,
-  opacity: number,
-  rotation: number
-) {
-  if (bounds.width <= 0 || bounds.height <= 0 || opacity <= 0) return;
+// Longest side of the canvases used to check a scene against its screens.
+const SCENE_CHECK_SIZE = 640;
 
-  ctx.save();
-  ctx.globalAlpha = opacity;
-  ctx.translate(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-  if (rotation) ctx.rotate((rotation * Math.PI) / 180);
-  ctx.drawImage(image, -bounds.width / 2, -bounds.height / 2, bounds.width, bounds.height);
-  ctx.restore();
+/**
+ * Draws a Smart Animate scene at both ends and compares it with the screens it
+ * runs between. Whatever the layer capture missed shows up here as a
+ * difference, and would show up in the video as a jump.
+ */
+function sceneMatchesScreens(
+  scene: SmartAnimateScene,
+  images: SceneAssets['images'],
+  prevImg: CanvasImageSource,
+  curImg: CanvasImageSource,
+  boxWidth: number,
+  boxHeight: number
+): boolean {
+  const scale = Math.min(1, SCENE_CHECK_SIZE / Math.max(boxWidth, boxHeight));
+  const width = Math.max(1, Math.round(boxWidth * scale));
+  const height = Math.max(1, Math.round(boxHeight * scale));
+  const { ctx } = createCanvas(width, height);
+  const assets = { images, scratch: createCanvas(width, height).ctx };
+  const mappings = mapScreens(prevImg as HTMLCanvasElement, curImg as HTMLCanvasElement, { x: 0, y: 0, width, height });
+
+  return [prevImg, curImg].every((screen, progress) => {
+    drawScene(ctx, scene, mappings, progress, assets);
+    const drawn = ctx.getImageData(0, 0, width, height).data;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    drawScreen(ctx, screen, 0, 0, width, height);
+    return looksSame(drawn, ctx.getImageData(0, 0, width, height).data, width, height);
+  });
 }
 
-async function getDecodedAsset(
-  data: Uint8Array | undefined,
-  cache: WeakMap<Uint8Array, Promise<any>>
-): Promise<any | null> {
-  if (!data) return null;
-  let entry = cache.get(data);
-  if (!entry) {
-    entry = loadPNG(data);
-    cache.set(data, entry);
+/** Returns null when the transition has to be a plain crossfade. */
+async function prepareScene(
+  scene: SmartAnimateScene | null | undefined,
+  prevImg: CanvasImageSource,
+  curImg: CanvasImageSource,
+  width: number,
+  height: number,
+  boxWidth: number,
+  boxHeight: number
+): Promise<{ draw: (ctx: CanvasRenderingContext2D, progress: number) => void; close: () => void } | null> {
+  if (!scene) return null;
+  const bitmaps: any[] = [];
+  const close = () => bitmaps.forEach(closeDrawable);
+
+  try {
+    const images: SceneAssets['images'] = new Map();
+    for (const data of collectSceneImages(scene)) {
+      const bitmap = await loadPNG(data);
+      bitmaps.push(bitmap);
+      images.set(data, resolveDrawable(bitmap));
+    }
+    if (sceneMatchesScreens(scene, images, prevImg, curImg, boxWidth, boxHeight)) {
+      const assets = { images, scratch: createCanvas(width, height).ctx };
+      const mappings = mapScreens(prevImg as HTMLCanvasElement, curImg as HTMLCanvasElement, {
+        x: (width - boxWidth) / 2,
+        y: (height - boxHeight) / 2,
+        width: boxWidth,
+        height: boxHeight,
+      });
+      return { draw: (ctx, progress) => drawScene(ctx, scene, mappings, progress, assets), close };
+    }
+  } catch (_e) {
+    // A layer image that cannot be drawn is no reason to lose the export.
   }
-  return await entry;
+  close();
+  return null;
 }
 
 // ─── Shared timeline walker ──────────────────────────────────────────────────
@@ -501,7 +505,7 @@ async function getDecodedAsset(
 // decoded images in memory (never the full tween sequence). `emit(canvas, n)`
 // is called by each sink to commit the current canvas n times — holds reuse a
 // single composed canvas so they cost nothing extra to repeat.
-async function renderTimeline(
+export async function renderTimeline(
   frames: FrameInput[],
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
@@ -518,7 +522,6 @@ async function renderTimeline(
   const fps = options.fps ?? FPS;
   const holdFrames = Math.max(1, Math.round(holdSeconds * fps));
   let prev: any = null;
-  const bitmapCache = new WeakMap<Uint8Array, Promise<any>>();
 
   for (let i = 0; i < frames.length; i++) {
     const cur = await loadPNG(frames[i].imageData);
@@ -530,39 +533,16 @@ async function renderTimeline(
         : planTransition(frames[i].transitionIn);
       if (plan.frames > 0) {
         const prevImg = resolveDrawable(prev);
+        const scene = await prepareScene(plan.scene, prevImg, curImg, width, height, originalWidth, originalHeight);
         for (let f = 1; f <= plan.frames; f++) {
           const linearT = f / (plan.frames + 1);
           const e = applyEasing(linearT, plan.easing);
-          drawTransitionFrame(ctx, width, height, originalWidth, originalHeight, prevImg, curImg, plan, e);
-
-          if (plan.kind === 'smart-animate' && plan.smartAnimateLayers && plan.smartAnimateLayers.length > 0) {
-            for (const layer of plan.smartAnimateLayers) {
-              const sourceBmp = await getDecodedAsset(layer.source.imageData, bitmapCache);
-              const destBmp = await getDecodedAsset(layer.destination.imageData, bitmapCache);
-              if (sourceBmp) {
-                drawAsset(
-                  ctx,
-                  resolveDrawable(sourceBmp),
-                  layer.source.bounds,
-                  (1 - e) * Math.max(layer.source.opacity, 0),
-                  layer.source.rotation
-                );
-              }
-              if (destBmp) {
-                drawAsset(
-                  ctx,
-                  resolveDrawable(destBmp),
-                  layer.destination.bounds,
-                  e * Math.max(layer.destination.opacity, 0),
-                  layer.destination.rotation
-                );
-              }
-            }
-          }
-
+          if (scene) scene.draw(ctx, e);
+          else drawTransitionFrame(ctx, width, height, originalWidth, originalHeight, prevImg, curImg, plan, e);
           if (addWatermark) drawWatermark(ctx, width, height);
           await emit(canvas, 1);
         }
+        scene?.close();
       }
     }
 

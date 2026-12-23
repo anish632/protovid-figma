@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { CdpClient, createTarget } from './cdp.mjs';
 
 const chromePort = process.env.CHROME_PORT || '9222';
 const pluginVersion = (await fs.readFile(new URL('../src/version.ts', import.meta.url), 'utf8'))
@@ -10,56 +11,7 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-async function createTarget() {
-  const response = await fetch(`http://127.0.0.1:${chromePort}/json/new?${encodeURIComponent('about:blank')}`, {
-    method: 'PUT',
-  });
-  if (!response.ok) throw new Error(`Could not create Chrome target (${response.status})`);
-  return response.json();
-}
-
-class CdpClient {
-  constructor(url) {
-    this.socket = new WebSocket(url);
-    this.nextId = 1;
-    this.pending = new Map();
-    this.events = new Map();
-  }
-
-  async connect() {
-    await new Promise((resolve, reject) => {
-      this.socket.addEventListener('open', resolve, { once: true });
-      this.socket.addEventListener('error', reject, { once: true });
-    });
-    this.socket.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id) {
-        const pending = this.pending.get(message.id);
-        if (!pending) return;
-        this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(message.error.message));
-        else pending.resolve(message.result);
-        return;
-      }
-      const listeners = this.events.get(message.method) || [];
-      listeners.forEach(listener => listener(message.params));
-    });
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.socket.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  close() {
-    this.socket.close();
-  }
-}
-
-const target = await createTarget();
+const target = await createTarget(chromePort);
 const cdp = new CdpClient(target.webSocketDebuggerUrl);
 await cdp.connect();
 await cdp.send('Page.enable');

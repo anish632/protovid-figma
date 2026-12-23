@@ -1,192 +1,94 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  buildLayerKeys,
-  matchSmartAnimateLayers,
-} = require('../dist/smartAnimateMatcher.js');
+const { matchSiblings, planSmartAnimate, toFramePixels } = require('../dist/smartAnimateMatcher.js');
 
-function snapshot(id, name, type, pathSegments, bounds, extra = {}) {
-  const keys = buildLayerKeys(pathSegments);
+function layer(id, name, bounds, extra = {}) {
+  const [x, y, width, height] = bounds;
   return {
-    id,
-    name,
-    type,
-    keyExact: keys.exact,
-    keyLoose: keys.loose,
-    keyLeaf: keys.leaf,
-    keyParentExact: keys.parentExact,
-    keyParentLoose: keys.parentLoose,
-    depth: keys.depth,
-    bounds,
-    opacity: extra.opacity ?? 1,
-    rotation: extra.rotation ?? 0,
-    visible: true,
+    id, name, type: 'TEXT', bounds: { x, y, width, height }, renderBounds: { x, y, width, height },
+    opacity: 1, rotation: 0, box: null, separable: false, clips: false, stretchable: false,
+    needsBackdrop: false, children: [], ...extra,
   };
 }
 
-function pairIds(result) {
-  return result.matched
-    .map(pair => [pair.source.id, pair.destination.id])
-    .sort((a, b) => a[0].localeCompare(b[0]));
+function frame(id, name, bounds, children, extra = {}) {
+  return layer(id, name, bounds, {
+    type: 'FRAME', separable: true, box: { color: [255, 255, 255, 1], radii: [0, 0, 0, 0] }, children, ...extra,
+  });
 }
 
-test('matches identical layer trees one-to-one', () => {
-  const source = [
-    snapshot('s1', 'Title', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'header', index: 0 },
-      { type: 'TEXT', name: 'title', index: 0 },
-    ], { x: 24, y: 24, width: 180, height: 40 }),
-    snapshot('s2', 'CTA', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'footer', index: 0 },
-      { type: 'RECTANGLE', name: 'cta', index: 0 },
-    ], { x: 24, y: 520, width: 160, height: 48 }),
-  ];
+// Compact form of a plan: "a>b" is a matched layer, "a>" leaves, ">b" enters.
+function describePlan(item) {
+  const ids = `${item.source ? item.source.id : ''}>${item.destination ? item.destination.id : ''}`;
+  return item.kind === 'box' ? [ids, item.children.map(describePlan)] : ids;
+}
 
-  const destination = [
-    snapshot('d1', 'Title', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'header', index: 0 },
-      { type: 'TEXT', name: 'title', index: 0 },
-    ], { x: 24, y: 24, width: 180, height: 40 }),
-    snapshot('d2', 'CTA', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'footer', index: 0 },
-      { type: 'RECTANGLE', name: 'cta', index: 0 },
-    ], { x: 24, y: 520, width: 160, height: 48 }),
-  ];
+function planChildren(source, destination) {
+  const plan = planSmartAnimate(frame('S', 'One', [0, 0, 400, 300], source), frame('D', 'Two', [900, 0, 400, 300], destination));
+  return plan && describePlan(plan)[1];
+}
 
-  const result = matchSmartAnimateLayers(source, destination);
-  assert.equal(result.matched.length, 2);
-  assert.deepEqual(pairIds(result), [
-    ['s1', 'd1'],
-    ['s2', 'd2'],
-  ]);
-  assert.equal(result.sourceOnly.length, 0);
-  assert.equal(result.destinationOnly.length, 0);
+test('page coordinates become pixels of the screen image', () => {
+  assert.deepEqual(
+    toFramePixels({ x: 5020, y: -1100, width: 30, height: 40 }, { x: 5000, y: -1200 }, 2),
+    { x: 40, y: 200, width: 60, height: 80 }
+  );
 });
 
-test('uses geometry to choose between ambiguous candidates', () => {
-  const source = [
-    snapshot('s1', 'Badge', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'content', index: 0 },
-      { type: 'GROUP', name: 'badge holder', index: 0 },
-      { type: 'RECTANGLE', name: 'badge', index: 0 },
-    ], { x: 24, y: 40, width: 36, height: 20 }),
-  ];
-
+test('siblings pair by name and type, repeated names in order', () => {
+  const source = [layer('a', 'Label', [0, 0, 1, 1]), layer('b', 'Label', [0, 0, 1, 1]), layer('c', 'Icon', [0, 0, 1, 1])];
   const destination = [
-    snapshot('d1', 'Badge', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'panel left', index: 0 },
-      { type: 'RECTANGLE', name: 'badge', index: 0 },
-    ], { x: 24, y: 40, width: 36, height: 20 }),
-    snapshot('d2', 'Badge', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'panel right', index: 0 },
-      { type: 'RECTANGLE', name: 'badge', index: 0 },
-    ], { x: 320, y: 40, width: 36, height: 20 }),
+    layer('d', 'Icon', [0, 0, 1, 1], { type: 'VECTOR' }),
+    layer('e', 'label ', [0, 0, 1, 1]),
+    layer('f', 'Label', [0, 0, 1, 1]),
   ];
-
-  const result = matchSmartAnimateLayers(source, destination);
-  assert.equal(result.matched.length, 1);
-  assert.deepEqual(result.matched[0].source.id, 's1');
-  assert.deepEqual(result.matched[0].destination.id, 'd1');
-  assert.equal(result.sourceOnly.length, 0);
-  assert.equal(result.destinationOnly.length, 1);
-  assert.equal(result.destinationOnly[0].id, 'd2');
+  assert.deepEqual(matchSiblings(source, destination), [{ source: 0, destination: 1 }, { source: 1, destination: 2 }]);
 });
 
-test('keeps unmatched elements as enter and exit motions', () => {
-  const source = [
-    snapshot('s1', 'Avatar', 'ELLIPSE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'hero', index: 0 },
-      { type: 'ELLIPSE', name: 'avatar', index: 0 },
-    ], { x: 24, y: 24, width: 64, height: 64 }),
-  ];
-
-  const destination = [
-    snapshot('d1', 'Button', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'hero', index: 0 },
-      { type: 'RECTANGLE', name: 'button', index: 0 },
-    ], { x: 24, y: 120, width: 160, height: 48 }),
-  ];
-
-  const result = matchSmartAnimateLayers(source, destination);
-  assert.equal(result.matched.length, 0);
-  assert.equal(result.sourceOnly.length, 1);
-  assert.equal(result.sourceOnly[0].id, 's1');
-  assert.equal(result.destinationOnly.length, 1);
-  assert.equal(result.destinationOnly[0].id, 'd1');
+test('a layer that moves is matched, others enter and leave in place', () => {
+  assert.deepEqual(planChildren(
+    [layer('gone', 'Old', [0, 0, 50, 20]), layer('s', 'Title', [10, 10, 50, 20])],
+    [layer('d', 'Title', [950, 200, 50, 20]), layer('new', 'New', [910, 0, 50, 20])]
+  ), ['gone>', 's>d', '>new']);
 });
 
-test('distinguishes repeated sibling names under deep nesting', () => {
-  const source = [
-    snapshot('s1', 'Label', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'card', index: 0 },
-      { type: 'GROUP', name: 'row', index: 0 },
-      { type: 'TEXT', name: 'label', index: 0 },
-    ], { x: 32, y: 48, width: 64, height: 20 }),
-    snapshot('s2', 'Label', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'card', index: 0 },
-      { type: 'GROUP', name: 'row', index: 1 },
-      { type: 'TEXT', name: 'label', index: 0 },
-    ], { x: 240, y: 48, width: 64, height: 20 }),
-  ];
-
-  const destination = [
-    snapshot('d1', 'Label', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'card', index: 0 },
-      { type: 'GROUP', name: 'row', index: 1 },
-      { type: 'TEXT', name: 'label', index: 0 },
-    ], { x: 240, y: 60, width: 64, height: 20 }),
-    snapshot('d2', 'Label', 'TEXT', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'card', index: 0 },
-      { type: 'GROUP', name: 'row', index: 0 },
-      { type: 'TEXT', name: 'label', index: 0 },
-    ], { x: 32, y: 60, width: 64, height: 20 }),
-  ];
-
-  const result = matchSmartAnimateLayers(source, destination);
-  assert.equal(result.matched.length, 2);
-  assert.deepEqual(pairIds(result), [
-    ['s1', 'd2'],
-    ['s2', 'd1'],
-  ]);
-  assert.equal(result.sourceOnly.length, 0);
-  assert.equal(result.destinationOnly.length, 0);
+test('a leaving layer stays above the sibling it was above', () => {
+  assert.deepEqual(planChildren(
+    [layer('s1', 'A', [0, 0, 50, 20]), layer('gone', 'Old', [0, 0, 50, 20]), layer('s2', 'B', [0, 0, 50, 20])],
+    [layer('d1', 'A', [900, 0, 50, 20]), layer('d2', 'B', [900, 0, 50, 20])]
+  ), ['s1>d1', 'gone>', 's2>d2']);
 });
 
-test('still matches a reparented layer when geometry and identity clues align', () => {
-  const source = [
-    snapshot('s1', 'Chip', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'toolbar', index: 0 },
-      { type: 'RECTANGLE', name: 'chip', index: 0 },
-    ], { x: 24, y: 24, width: 88, height: 32 }),
-  ];
+test('a container that only moves is one image, one that changes inside is opened', () => {
+  const card = (id, x, labelX) => frame(id, 'Card', [x, 50, 100, 100], [layer(`${id}-label`, 'Label', [x + labelX, 60, 40, 20])]);
+  assert.deepEqual(planChildren([card('s', 10, 5)], [card('d', 1100, 5)]), ['s>d']);
+  assert.deepEqual(planChildren([card('s', 10, 5)], [card('d', 1100, 40)]), [['s>d', ['s-label>d-label']]]);
+});
 
-  const destination = [
-    snapshot('d1', 'Chip', 'RECTANGLE', [
-      { type: 'FRAME', name: 'screen', index: 0 },
-      { type: 'GROUP', name: 'floating panel', index: 0 },
-      { type: 'RECTANGLE', name: 'chip', index: 0 },
-    ], { x: 24, y: 24, width: 88, height: 32 }),
-  ];
+test('layers that would look distorted on the way fade in place', () => {
+  const fades = ['s>', '>d'];
+  const from = [10, 10, 100, 20];
+  assert.deepEqual(planChildren([layer('s', 'Bar', from)], [layer('d', 'Bar', from, { rotation: 45 })]), fades, 'rotation');
+  assert.deepEqual(planChildren([layer('s', 'Bar', from)], [layer('d', 'Bar', [910, 10, 200, 20])]), fades, 'proportions');
+  assert.deepEqual(planChildren([layer('s', 'Bar', from)], [layer('d', 'Bar', [910, 10, 200, 40])]), ['s>d'], 'even growth');
+  const dot = () => ({ stretchable: true, type: 'ELLIPSE' });
+  assert.deepEqual(planChildren([layer('s', 'Dot', from, dot())], [layer('d', 'Dot', [910, 10, 200, 20], dot())]), ['s>d'], 'ellipse');
+});
 
-  const result = matchSmartAnimateLayers(source, destination);
-  assert.equal(result.matched.length, 1);
-  assert.deepEqual(pairIds(result), [
-    ['s1', 'd1'],
-  ]);
-  assert.equal(result.sourceOnly.length, 0);
-  assert.equal(result.destinationOnly.length, 0);
+test('overlapping layers that swap order cannot be redrawn', () => {
+  const low = [layer('s1', 'A', [0, 0, 50, 50]), layer('s2', 'B', [20, 20, 50, 50])];
+  const swapped = [layer('d2', 'B', [920, 20, 50, 50]), layer('d1', 'A', [900, 0, 50, 50])];
+  assert.equal(planChildren(low, swapped), null);
+  // A reordered list has nothing on top of anything else.
+  assert.deepEqual(planChildren(
+    [layer('s1', 'A', [0, 0, 50, 20]), layer('s2', 'B', [0, 30, 50, 20])],
+    [layer('d2', 'B', [900, 0, 50, 20]), layer('d1', 'A', [900, 30, 50, 20])]
+  ), ['s2>d2', 's1>d1']);
+});
+
+test('a screen that cannot be taken apart stays a crossfade', () => {
+  const child = () => [layer('x', 'Title', [10, 10, 50, 20])];
+  const plain = frame('S', 'One', [0, 0, 400, 300], child());
+  assert.equal(planSmartAnimate(plain, frame('D', 'Two', [900, 0, 400, 300], child(), { separable: false })), null);
+  assert.equal(planSmartAnimate(plain, frame('D', 'Two', [900, 0, 400, 300], child(), { clips: true })), null);
 });

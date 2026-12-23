@@ -1,17 +1,10 @@
 // Reads the prototype on the current Figma page: frames, reactions,
-// transitions, smart-animate layer motion, and the paths an export can follow.
+// transitions, Smart Animate scenes, and the paths an export can follow.
 // Runs in the plugin sandbox (uses the figma API) and holds no plugin state.
-import {
-  buildLayerKeys,
-  matchSmartAnimateLayers,
-  normalizeLayerName,
-  scaleBounds,
-  type LayerBounds,
-  type LayerSnapshot,
-  type SmartAnimateLayerMotion,
-} from '../smartAnimateMatcher';
+import type { SmartAnimateScene } from '../smartAnimateMatcher';
 import { getRecommendedPathId } from '../uiModel';
 import type { ProtoVidExportSettings } from './exportSettings';
+import { buildSmartAnimateScene, snapshotLayer, type CapturedScreen, type LayerImageCache } from './smartAnimate';
 
 // These are diagnostics and enumeration safeguards, not export limits. A
 // selected long path remains exportable; the UI can use the preflight message
@@ -21,14 +14,15 @@ const RECOMMENDED_MAX_PATH_FRAMES = 50;
 const MAX_ENUMERATED_PROTOTYPE_PATHS = 100;
 
 // Screen-level transition metadata read from a prototype reaction. Used by the
-// encoder to synthesize transition effects (fade/slide) and best-effort
-// layer-level motion between frames.
+// encoder to synthesize transition effects (fade/slide) and layer-level
+// motion between frames.
 export interface TransitionMeta {
   type: string;        // Figma transition type, e.g. DISSOLVE, MOVE_IN, PUSH
   direction?: string;  // LEFT | RIGHT | TOP | BOTTOM for directional transitions
   duration: number;    // seconds
   easing: string;      // Figma easing type, e.g. EASE_OUT
-  smartAnimateLayers?: SmartAnimateLayerMotion[] | null;
+  // Set when a Smart Animate transition can be redrawn layer by layer.
+  smartAnimateScene?: SmartAnimateScene | null;
 }
 
 export interface PrototypeFrame {
@@ -38,7 +32,6 @@ export interface PrototypeFrame {
   width: number;
   height: number;
   exportScale: number;
-  layers: LayerSnapshot[];
   // Transition from the previous frame in the emitted sequence into this frame.
   transitionIn?: TransitionMeta | null;
 }
@@ -137,177 +130,34 @@ export function normalizeTransition(transition: any): TransitionMeta | null {
   };
 }
 
-export function getNodeBounds(node: SceneNode): LayerBounds | null {
-  const bbox = (node as any).absoluteBoundingBox;
-  if (bbox && typeof bbox.x === 'number' && typeof bbox.y === 'number' &&
-      typeof bbox.width === 'number' && typeof bbox.height === 'number' &&
-      bbox.width > 0 && bbox.height > 0) {
-    return { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height };
-  }
+/** Adds layer motion to the Smart Animate transitions between captured frames. */
+export async function addSmartAnimateScenes(frames: PrototypeFrame[]) {
+  const screens = new Map<string, CapturedScreen>();
+  const cache: LayerImageCache = new Map();
 
-  if (typeof (node as any).x === 'number' && typeof (node as any).y === 'number' &&
-      typeof (node as any).width === 'number' && typeof (node as any).height === 'number' &&
-      (node as any).width > 0 && (node as any).height > 0) {
-    return {
-      x: (node as any).x,
-      y: (node as any).y,
-      width: (node as any).width,
-      height: (node as any).height,
-    };
-  }
+  const captureScreen = async (frame: PrototypeFrame): Promise<CapturedScreen> => {
+    const known = screens.get(frame.nodeId);
+    if (known) return known;
+    const node = await figma.getNodeByIdAsync(frame.nodeId);
+    const screen = { ...frame, snapshot: node ? snapshotLayer(node) : null };
+    screens.set(frame.nodeId, screen);
+    return screen;
+  };
 
-  return null;
-}
-export function snapshotSmartAnimateLayers(
-  node: SceneNode,
-  ancestry: Array<{ type: string; name: string; index: number }> = [],
-  siblingIndex = 0,
-  out: LayerSnapshot[] = []
-): LayerSnapshot[] {
-  if (!('visible' in node) || !node.visible) return out;
-
-  const normalizedName = normalizeLayerName(node.name || node.type);
-  const segment = { type: node.type, name: normalizedName, index: siblingIndex };
-  const path = [...ancestry, segment];
-
-  const children = 'children' in node ? ((node as any).children as SceneNode[]) : [];
-  if (children && children.length > 0) {
-    const siblingCounts = new Map<string, number>();
-    for (const child of children) {
-      const childName = normalizeLayerName(child.name || child.type);
-      const childType = child.type;
-      const siblingKey = `${childType}:${childName}`;
-      const siblingIndex = siblingCounts.get(siblingKey) || 0;
-      siblingCounts.set(siblingKey, siblingIndex + 1);
-      snapshotSmartAnimateLayers(child, path, siblingIndex, out);
-    }
-    return out;
-  }
-
-  const bounds = getNodeBounds(node);
-  if (!bounds) return out;
-
-  const keys = buildLayerKeys(path);
-  out.push({
-    id: node.id,
-    name: node.name,
-    type: node.type,
-    keyExact: keys.exact,
-    keyLoose: keys.loose,
-    keyLeaf: keys.leaf,
-    keyParentExact: keys.parentExact,
-    keyParentLoose: keys.parentLoose,
-    depth: keys.depth,
-    bounds,
-    opacity: typeof (node as any).opacity === 'number' ? (node as any).opacity : 1,
-    rotation: typeof (node as any).rotation === 'number' ? (node as any).rotation : 0,
-    visible: true,
-  });
-
-  return out;
-}
-
-export async function exportNodeImage(nodeId: string, scale: number): Promise<Uint8Array | null> {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!node || !('exportAsync' in node)) return null;
-
-  try {
-    return await (node as any).exportAsync({
-      format: 'PNG' as const,
-      constraint: { type: 'SCALE' as const, value: scale }
-    });
-  } catch (_e) {
-    return null;
-  }
-}
-
-export async function buildSmartAnimateMotion(
-  sourceFrame: PrototypeFrame,
-  destinationFrame: PrototypeFrame
-): Promise<SmartAnimateLayerMotion[]> {
-  const source = matchSmartAnimateLayers(sourceFrame.layers, destinationFrame.layers);
-  const motions: SmartAnimateLayerMotion[] = [];
-
-  for (const pair of source.matched) {
-    const [sourceImageData, destinationImageData] = await Promise.all([
-      exportNodeImage(pair.source.id, sourceFrame.exportScale),
-      exportNodeImage(pair.destination.id, destinationFrame.exportScale),
-    ]);
-
-    if (!sourceImageData || !destinationImageData) continue;
-
-    motions.push({
-      key: pair.source.keyLeaf || pair.source.keyExact,
-      source: {
-        id: pair.source.id,
-        bounds: scaleBounds(pair.source.bounds, sourceFrame.exportScale),
-        opacity: pair.source.opacity,
-        rotation: pair.source.rotation,
-        imageData: sourceImageData,
-      },
-      destination: {
-        id: pair.destination.id,
-        bounds: scaleBounds(pair.destination.bounds, destinationFrame.exportScale),
-        opacity: pair.destination.opacity,
-        rotation: pair.destination.rotation,
-        imageData: destinationImageData,
-      },
-    });
-  }
-
-  for (const snapshot of source.sourceOnly) {
-    const sourceImageData = await exportNodeImage(snapshot.id, sourceFrame.exportScale);
-    if (!sourceImageData) continue;
-    motions.push({
-      key: snapshot.keyLeaf || snapshot.keyExact,
-      source: {
-        id: snapshot.id,
-        bounds: scaleBounds(snapshot.bounds, sourceFrame.exportScale),
-        opacity: snapshot.opacity,
-        rotation: snapshot.rotation,
-        imageData: sourceImageData,
-      },
-      destination: {
-        id: '',
-        bounds: scaleBounds(snapshot.bounds, sourceFrame.exportScale),
-        opacity: 0,
-        rotation: snapshot.rotation,
-      },
-    });
-  }
-
-  for (const snapshot of source.destinationOnly) {
-    const destinationImageData = await exportNodeImage(snapshot.id, destinationFrame.exportScale);
-    if (!destinationImageData) continue;
-    motions.push({
-      key: snapshot.keyLeaf || snapshot.keyExact,
-      source: {
-        id: '',
-        bounds: scaleBounds(snapshot.bounds, destinationFrame.exportScale),
-        opacity: 0,
-        rotation: snapshot.rotation,
-      },
-      destination: {
-        id: snapshot.id,
-        bounds: scaleBounds(snapshot.bounds, destinationFrame.exportScale),
-        opacity: snapshot.opacity,
-        rotation: snapshot.rotation,
-        imageData: destinationImageData,
-      },
-    });
-  }
-
-  return motions;
-}
-
-export async function enrichSmartAnimateTransitions(frames: PrototypeFrame[]) {
   for (let i = 1; i < frames.length; i++) {
     const transition = frames[i].transitionIn;
     if (!transition || transition.type !== 'SMART_ANIMATE') continue;
 
-    const motions = await buildSmartAnimateMotion(frames[i - 1], frames[i]);
-    if (motions.length > 0) {
-      transition.smartAnimateLayers = motions;
+    try {
+      const smartAnimateScene = await buildSmartAnimateScene(
+        await captureScreen(frames[i - 1]),
+        await captureScreen(frames[i]),
+        cache
+      );
+      frames[i].transitionIn = { ...transition, smartAnimateScene };
+    } catch (error) {
+      // The transition is still a crossfade; it must never cost the export.
+      console.warn('Could not capture Smart Animate layers:', error);
     }
   }
 }
@@ -783,7 +633,6 @@ export async function capturePrototypeFrames(
         format: 'PNG' as const,
         constraint: { type: 'SCALE' as const, value: scale }
       });
-      const layers = snapshotSmartAnimateLayers(frame);
 
       const previousFrameId = index > 0 ? frameIds[index - 1] : null;
       if (previousFrameId && !graph.edges.get(previousFrameId)?.has(frame.id)) {
@@ -800,7 +649,6 @@ export async function capturePrototypeFrames(
         width: Math.round(frame.width * scale),
         height: Math.round(frame.height * scale),
         exportScale: scale,
-        layers,
         transitionIn
       });
 
@@ -824,7 +672,7 @@ export async function capturePrototypeFrames(
     type: 'progress',
     data: { stage: 'rendering', percent: 25 }
   });
-  await enrichSmartAnimateTransitions(frames);
+  await addSmartAnimateScenes(frames);
   figma.ui.postMessage({
     type: 'progress',
     data: { stage: 'rendering', percent: 55 }

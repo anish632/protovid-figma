@@ -76,7 +76,6 @@ import {
   formatAccessEnd,
   getFormatLabel,
   getFormatMime,
-  normalizeLayerMotion,
   normalizeTransitionIn,
   pluralize,
   toUint8Array,
@@ -493,7 +492,6 @@ function App() {
             width: f.width,
             height: f.height,
             exportScale: typeof f.exportScale === 'number' ? f.exportScale : 1,
-            layers: Array.isArray(f.layers) ? f.layers : [],
             transitionIn: normalizeTransitionIn(f.transitionIn),
           }));
           let usedSafeRetry = false;

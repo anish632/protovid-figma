@@ -6,7 +6,7 @@
     "build": "node build.js",
     "test:matcher": "node --test test/smartAnimateMatcher.test.js",
     "test:ui-model": "node --test test/uiModel.test.js",
-    "test": "npm run build && npm run test:matcher && npm run test:ui-model && node --test test/exportPreflight.test.js test/exportAnalytics.test.js test/shareHeaderValue.test.js test/clientStorage.test.js test/prototypeGraph.test.js test/gifEncoder.test.js && npm run test:ui",
+    "test": "npm run build && npm run test:matcher && npm run test:ui-model && node --test test/exportPreflight.test.js test/exportAnalytics.test.js test/shareHeaderValue.test.js test/clientStorage.test.js test/prototypeGraph.test.js test/gifEncoder.test.js test/smartAnimate.test.js && npm run test:ui",
     "watch": "node build.js --watch",
     "dev": "npm run watch",
     "test:ui": "node scripts/run-ui-validation.mjs",

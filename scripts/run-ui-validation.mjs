@@ -1,5 +1,6 @@
-// Runs scripts/validate-plugin-ui.mjs end to end: serves the UI harness, starts
-// headless Chrome, validates, and cleans up. Part of `npm test` so the
+// Runs the headless Chrome checks end to end (the UI in validate-plugin-ui.mjs,
+// Smart Animate frames in validate-smart-animate.mjs): serves the UI harness,
+// starts Chrome, validates, and cleans up. Part of `npm test` so the
 // validator cannot silently drift from the UI again (it did between 1.3.24
 // and 1.3.29). Set CHROME_PATH to use another Chrome/Chromium binary, or
 // SKIP_UI_VALIDATION=1 on machines without one.
@@ -82,20 +83,25 @@ const TIMEOUT_MS = 5 * 60 * 1000;
 let exitCode = 1;
 try {
   const chromePort = await waitForDevToolsPort(profileDir, chrome);
-  // Async on purpose: this process also serves the harness, so a blocking
-  // spawnSync would stall every page load the validator makes.
-  const validation = spawn(process.execPath, [path.join(root, 'scripts/validate-plugin-ui.mjs')], {
-    cwd: root,
-    stdio: 'inherit',
-    env: { ...process.env, CHROME_PORT: chromePort, PROTOVID_UI_ORIGIN: `http://127.0.0.1:${server.address().port}` },
-  });
-  const timer = setTimeout(() => {
-    console.error(`UI validation timed out after ${TIMEOUT_MS / 1000}s.`);
-    validation.kill();
-  }, TIMEOUT_MS);
-  exitCode = await new Promise(resolve => validation.on('exit', code => resolve(code ?? 1)));
-  clearTimeout(timer);
+  exitCode = 0;
+  for (const script of ['validate-smart-animate.mjs', 'validate-plugin-ui.mjs']) {
+    if (exitCode !== 0) break;
+    // Async on purpose: this process also serves the harness, so a blocking
+    // spawnSync would stall every page load the validator makes.
+    const validation = spawn(process.execPath, [path.join(root, 'scripts', script)], {
+      cwd: root,
+      stdio: 'inherit',
+      env: { ...process.env, CHROME_PORT: chromePort, PROTOVID_UI_ORIGIN: `http://127.0.0.1:${server.address().port}` },
+    });
+    const timer = setTimeout(() => {
+      console.error(`${script} timed out after ${TIMEOUT_MS / 1000}s.`);
+      validation.kill();
+    }, TIMEOUT_MS);
+    exitCode = await new Promise(resolve => validation.on('exit', code => resolve(code ?? 1)));
+    clearTimeout(timer);
+  }
 } catch (error) {
+  exitCode = 1;
   console.error(`UI validation could not start: ${error.message}`);
 } finally {
   chrome.kill();

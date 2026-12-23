@@ -39,27 +39,18 @@ export function toUint8Array(data: any): Uint8Array {
   return new Uint8Array(data);
 }
 
-export function normalizeLayerMotion(layer: any) {
-  if (!layer) return layer;
-  return {
-    ...layer,
-    source: layer.source ? {
-      ...layer.source,
-      imageData: layer.source.imageData ? toUint8Array(layer.source.imageData) : undefined,
-    } : layer.source,
-    destination: layer.destination ? {
-      ...layer.destination,
-      imageData: layer.destination.imageData ? toUint8Array(layer.destination.imageData) : undefined,
-    } : layer.destination,
-  };
+/** Restores the image bytes of a Smart Animate scene after postMessage. */
+export function normalizeSceneItem(item: any): any {
+  if (item?.kind === 'box') return { ...item, children: item.children.map(normalizeSceneItem) };
+  const normalizeSide = (side: any) =>
+    side && { ...side, imageData: side.imageData ? toUint8Array(side.imageData) : undefined };
+  return { ...item, source: normalizeSide(item.source), destination: normalizeSide(item.destination) };
 }
 
 export function normalizeTransitionIn(transition: any) {
   if (!transition) return null;
   return {
     ...transition,
-    smartAnimateLayers: Array.isArray(transition.smartAnimateLayers)
-      ? transition.smartAnimateLayers.map(normalizeLayerMotion)
-      : transition.smartAnimateLayers ?? null,
+    smartAnimateScene: transition.smartAnimateScene ? normalizeSceneItem(transition.smartAnimateScene) : null,
   };
 }
