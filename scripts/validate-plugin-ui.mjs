@@ -479,6 +479,11 @@ screenshots.push(await screenshot('400x700-empty'));
 
 await navigate('state=empty&unconnected=9', 'Connect 9 frames');
 screenshots.push(await screenshot('400x700-connect'));
+await clickText('Connect 9 frames');
+await waitForText('Detected flow');
+assert(await evaluate('window.__harnessStats.exportRequests === 0'), 'Connecting every frame must not consume an export');
+
+await navigate('state=empty&unconnected=9', 'Connect 9 frames');
 await evaluate(`send('connectable-frames', { unconnectedFrameCount: 3, connectSelection: true })`);
 await waitForText('Connect 3 selected frames');
 await clickText('Connect 3 selected frames');
@@ -497,11 +502,20 @@ assert(await evaluate(`window.__harnessStats.exportResolution === '720p'`), 'Fre
 await navigate('state=detected&frames=3&pending=paid', 'Project Pass is active');
 await waitForText('1080p without a watermark');
 assert(!(await pluginText()).includes('Studio'), 'A Project Pass buyer was labelled as a Studio subscriber');
-assert(await evaluate(`window.__harnessStats.licenseEmail === 'buyer@example.com'`), 'Recovered purchase was not saved to the account');
+await waitFor(`window.__harnessStats.licenseEmail === 'buyer@example.com'`, 'recovered purchase saved to the account');
+assert(await evaluate(`window.__harnessStats.licenseSessionId === 'cs_test_preview'`), 'Recovered purchase did not name its Stripe session');
 await waitForAnalytics(event => event.eventType === 'payment_confirmed' && event.metadata?.source === 'session_recovery', 'recovered payment_confirmed');
 await navigate('state=detected&frames=3&pending=unpaid', 'Finish checkout when ready');
 assert((await pluginText()).includes('Export free proof'), 'An unpaid checkout blocked the free export');
 screenshots.push(await screenshot('400x700-resume-checkout'));
+// After 24 hours the link is dead, but the payment can still be checked.
+await navigate('state=detected&frames=3&pending=expired', 'Already paid?');
+await waitForText('Check payment status');
+assert(!(await pluginText()).includes('Resume checkout'), 'An expired checkout link was offered');
+// A checkout whose access has ended is dropped instead of being polled.
+await navigate('state=detected&frames=3&pending=ended', 'Export free proof');
+await waitFor(`window.__harnessStats.clearedCheckout === 'cs_test_preview'`, 'ended checkout cleared');
+assert(!(await pluginText()).includes('Finish checkout when ready'), 'An ended checkout was still offered');
 
 // Client delivery is the recommended example; the others sit in a collapsed picker.
 for (const [slug, label, inPicker] of [['client-delivery', 'Create client booking example', false], ['saas-walkthrough', 'SaaS task-planning demo', true], ['portfolio-case-study', 'Portfolio interaction', true]]) {

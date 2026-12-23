@@ -1,6 +1,6 @@
 # Publication copy — archived draft; not for publication
 
-Superseded by `growth/2026-12-distribution/figma-community-listing.txt`. The product now offers one-click left-to-right connection for unlinked top-level frames, and review-room retention varies by plan. Use the current listing draft and recheck the deployed product before publication.
+Superseded by `growth/2026-12-distribution/figma-community-listing.txt`. The product now offers one-click, row-by-row connection for unlinked top-level frames, and review-room retention varies by plan. Use the current listing draft and recheck the deployed product before publication.
 
 The copy below was prepared in September and contains stale setup guidance. Keep it as historical context only.
 

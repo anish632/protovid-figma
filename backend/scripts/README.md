@@ -11,7 +11,7 @@ script loads `backend/.env.production.local` through `scripts/loadEnv.mjs`:
 
 ```bash
 cd backend
-vercel env pull .env.production.local --environment=production
+npx vercel env pull .env.production.local --environment=production
 ```
 
 Re-run the pull after changing or rotating anything in Vercel. Don't hand-edit

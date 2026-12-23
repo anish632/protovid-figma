@@ -86,7 +86,7 @@ export default async function ExamplePage({ params }: { params: Promise<{ slug: 
             <ol className="example-instructions">
               <li><strong>Create the frames.</strong> Make three 1280 × 720 frames on the same page. Place them at x=0, 1400, and 2800 so the flow reads left to right.</li>
               <li><strong>Add the screen copy.</strong> Use the titles, details, and button labels above. Keep repeated information in the same place so the change is easy to see.</li>
-              <li><strong>Choose the route.</strong> Open ProtoVid on this page. It detects existing prototype connections. If the frames are unlinked, choose Connect frames to link them left to right; you can change the order in Figma afterward.</li>
+              <li><strong>Choose the route.</strong> Open ProtoVid on this page. If the frames are unlinked and the page has no other prototype connections, choose “Connect 3 frames” to link them left to right. Otherwise, connect them in Figma’s Prototype tab. You can change the order afterward.</li>
               <li><strong>Check the result.</strong> Confirm the order in ProtoVid, export MP4 at 720p, and play the downloaded file through before sharing.</li>
             </ol>
             <p className="example-allowance-note">The free plan includes one watermarked 720p export per month. Creating the frames does not use an export; exporting does.</p>

@@ -305,12 +305,12 @@ function App() {
             projectId: typeof msg.data.projectId === 'string' ? msg.data.projectId : prev.projectId,
             entitlementError: msg.data.entitlementError === true,
             userEmail: msg.data.savedEmail || '',
-            paymentCheckAvailable: msg.data.pendingCheckout?.url ? true : prev.paymentCheckAvailable,
+            paymentCheckAvailable: msg.data.pendingCheckout ? true : prev.paymentCheckAvailable,
             pendingCheckoutUrl: msg.data.pendingCheckout?.url || '',
             pendingCheckoutEmail: msg.data.pendingCheckout?.email || '',
             pendingCheckoutPlan: msg.data.pendingCheckout?.plan || '',
             pendingCheckoutSessionId: msg.data.pendingCheckout?.sessionId || '',
-            checkoutState: msg.data.pendingCheckout?.url ? 'pending' : prev.checkoutState,
+            checkoutState: msg.data.pendingCheckout ? 'pending' : prev.checkoutState,
             trialExpired: msg.data.trialExpired || false,
             daysSinceFirstExport: msg.data.daysSinceFirstExport || null,
             flowAnalysis: msg.data.flow || null,
@@ -375,6 +375,13 @@ function App() {
             stage: savedFromSuccess && prev.stage === 'complete' ? 'complete' : 'setup',
             userEmail: msg.data.email,
             ...deriveEntitlementState(msg.data.entitlement || null),
+            ...(msg.data.pendingCheckoutCleared ? {
+              paymentCheckAvailable: false,
+              pendingCheckoutUrl: '',
+              pendingCheckoutEmail: '',
+              pendingCheckoutPlan: '' as const,
+              pendingCheckoutSessionId: '',
+            } : {}),
             trialExpired: msg.data.trialExpired || false,
             daysSinceFirstExport: msg.data.daysSinceFirstExport || null,
             restoreState: restored
@@ -2209,9 +2216,11 @@ function App() {
               {feedback}
               {state.paymentCheckAvailable && (state.userEmail || state.pendingCheckoutSessionId) && (
                 <section class="checkout-recovery" aria-label="Pending checkout">
-                  <div><strong>Finish checkout when ready</strong><span>Your flow, resolution, and path are saved.</span></div>
+                  {state.pendingCheckoutUrl
+                    ? <div><strong>Finish checkout when ready</strong><span>Your flow, resolution, and path are saved.</span></div>
+                    : <div><strong>Already paid?</strong><span>Your checkout link has expired, but a completed payment still counts.</span></div>}
                   <div class="recovery-actions">
-                    <button type="button" class="secondary-button" onClick={handleResumeCheckout}>Resume checkout</button>
+                    {state.pendingCheckoutUrl && <button type="button" class="secondary-button" onClick={handleResumeCheckout}>Resume checkout</button>}
                     <button type="button" class="text-button" onClick={handleManualPaymentCheck}>Check payment status</button>
                   </div>
                 </section>

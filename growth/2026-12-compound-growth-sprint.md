@@ -24,7 +24,7 @@ Retrieved 2026-12-18 04:39 UTC using `backend/scripts/growth-snapshot.mjs`. Data
 | Share-link requests / copied links / review-room opens | 0 / 0 / 0 | No current evidence that review sharing is a growth loop |
 | Connect-unlinked-frames requests, trailing 30 days | 0 | Adoption is not established; source event may be missing or the feature may be unused |
 
-The previous September scorecard is stale for current decisions. The full aggregate snapshot is kept locally under `analysis/2026-12-17-usage`; its collection timestamp is Dec 18 UTC because retrieval occurred after midnight New York time.
+The previous September scorecard is stale for current decisions. The full aggregate snapshot is kept locally under `analysis/2026-12-17-usage` (gitignored, so not in the repository); its collection timestamp is Dec 18 UTC because retrieval occurred after midnight New York time.
 
 ## Product change made
 
@@ -34,7 +34,7 @@ Success measure: for each created Stripe session, reconcile final Stripe status 
 
 ## Distribution channel: Figma Community listing
 
-The listing draft now explains both existing connected flows and the one-click left-to-right connection for unlinked top-level frames. It names the current export formats, resolutions, plan prices, and review-room retention windows. Before publication, compare all of those claims with the current listing and deployed product.
+The listing draft now explains both existing connected flows and the one-click, row-by-row connection for unlinked top-level frames. It names the current export formats, resolutions, plan prices, and review-room retention windows. Before publication, compare all of those claims with the current listing and deployed product.
 
 For the first 30 days after an authorized listing update, record weekly listing impressions and installs from Figma's own reporting, if available, plus first-export actors and checkout sessions from ProtoVid analytics. The Figma install boundary is not joinable to the website or plugin actor, so report those as parallel counts; do not claim listing installs caused the observed exports. If native listing metrics are unavailable, mark them unavailable instead of substituting redirect clicks.
 
@@ -54,7 +54,7 @@ Do not price-test on this sample. Require at least 30 matured checkout sessions 
 | Problem in the data | Change | Watch |
 | --- | --- | --- |
 | Paid access could be lost | Confirm the saved Stripe session on reopen, on return to the plugin, and for 10 minutes after opening checkout | `payment_confirmed` with `source: session_recovery` |
-| 0 paid of 12 checkouts created | Stripe page states one-time terms; no promo-code box on Project Pass; reopen button | Paid / created sessions, after 30 sessions |
+| 0 Stripe-paid sessions in 30 days; 12 actors created checkout in the matured cohort (plugin events) | Stripe page states one-time terms; no promo-code box on Project Pass; reopen button | Stripe-paid sessions / Stripe sessions created, after 30 sessions |
 | About a third of people who see setup never export | Default route shows the most screens; HD choice offers the free export | Export starters / setup viewers (baseline 141 / 209) |
 | 0 uses of connect-frames | Clear label, works on selected frames, row-by-row order | `setup_frames_autoconnected` actors |
 | 0 upgrade clicks from the post-export card in the audit's 30 days | Video preview, then "Get this video without the watermark" | `upgrade_clicked` after export |

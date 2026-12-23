@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import Stripe from 'stripe';
 import { neon } from '@neondatabase/serverless';
 import { loadEnv } from './loadEnv.mjs';
-loadEnv();
+loadEnv(process.env.BILLING_ENV_FILE || undefined);
 const sql = neon(process.env.NEON_DATABASE_URL);
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: '2026-01-28.clover' });
 if (process.argv.includes('--migrate')) {

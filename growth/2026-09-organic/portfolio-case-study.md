@@ -18,8 +18,8 @@ No native Figma file or actual ProtoVid video was created in this session: no ca
 | 02 — Inspect the result | Inspect the result | Design Systems Handbook · Available · Digital edition | Save title |
 | 03 — Save for later | Save for later | Saved reading list · Design Systems Handbook | View reading list |
 
-4. Leave the three frames unlinked for the fastest setup, or connect them in Prototype with On click → Navigate to → Dissolve → 300 ms → Ease in and out. If unlinked, ProtoVid can connect them left-to-right; you can change the order afterward.
-5. Run ProtoVid and confirm all three frames appear in the intended order. If ProtoVid connects them left-to-right, review the positions and rewire the route in Figma when the story needs a different order.
+4. For the fastest setup, leave the three frames unlinked on a page with no other prototype connections, open ProtoVid, and click “Connect 3 frames”. It links them left to right. Or connect them yourself in Prototype with On click → Navigate to → Dissolve → 300 ms → Ease in and out.
+5. In ProtoVid, confirm all three frames appear in the intended order. If the story needs a different order, rewire the route in Figma and refresh the flow.
 6. Select MP4, 720p, and a two-second frame duration if the installed version offers that control. Export and download the proof. Record the actual runtime rather than claiming a fixed duration; rendering and transition timing can differ.
 7. Play the entire downloaded file. Check sequence, text, crop, transitions, and watermark. The free plan currently includes one watermarked export each month; choose one example for the free proof. Do not promise three free videos. A failed encode should restore its reserved allowance.
 8. Save the Figma file as your master. Duplicate the page for the next project; replace copy and reconnect any changed destinations. For a clean final export, the displayed Project Pass is $4 once for seven days; Studio is $5/month, recurring until canceled. Check checkout before paying.

@@ -15,7 +15,7 @@ export default function FirstExportGuide() {
     <p className="doc-lead">Choose frames from a Figma page and make a free 720p video proof. ProtoVid follows an existing prototype flow or can connect unlinked frames left to right for you. Check the result before paying for a final version.</p>
     <ol style={{ paddingLeft: 24 }}>
       <li><strong>Choose a Figma page.</strong> Use a page with at least two top-level frames. If it already has prototype connections, ProtoVid follows the connected route. If the frames are unlinked, choose “Connect [number] frames”; ProtoVid links them left to right, row by row. To use only some frames, select them on the canvas first. You can adjust the order in Figma afterward.</li>
-      <li><strong>Check the flow.</strong> Open ProtoVid and review the detected order. If your prototype branches, ProtoVid picks a route that shows most of your screens; you can choose another.</li>
+      <li><strong>Check the flow.</strong> Open ProtoVid and review the detected order. If your prototype branches, ProtoVid suggests the route with the most screens, up to 12 frames, starting from your Figma flow starting point if you set one. If every route is longer, it suggests the shortest. You can choose another.</li>
       <li><strong>Export a proof.</strong> Choose MP4 and 720p, then export and download the video. The free plan includes one watermarked export per month. Check transitions and text before sending it.</li>
       <li><strong>Finish the delivery.</strong> For a clean 1080p or 4K version, choose Project Pass ({LARGE_FLOW_PASS_DISPLAY}) after export. It unlocks seven days of unlimited exports without a subscription.</li>
     </ol>

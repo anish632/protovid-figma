@@ -477,8 +477,16 @@ export async function getConfiguredPrototypeStartFrameIds(): Promise<string[]> {
   return uniqueFrameIds(starts);
 }
 
+/**
+ * Flow starting points that lead somewhere. A start with no outgoing connection
+ * is a lone frame, not a walkthrough, and must not hide the connect step.
+ */
+export async function getConnectedPrototypeStartFrameIds(graph: PrototypeGraph): Promise<string[]> {
+  return (await getConfiguredPrototypeStartFrameIds()).filter(frameId => graph.edges.has(frameId));
+}
+
 export async function getPrototypePathStartFrameIds(graph: PrototypeGraph): Promise<string[]> {
-  const configuredStarts = await getConfiguredPrototypeStartFrameIds();
+  const configuredStarts = await getConnectedPrototypeStartFrameIds(graph);
   const rootStarts = getRootPrototypeFrameIds(graph);
   const candidates = uniqueFrameIds([...configuredStarts, ...rootStarts]);
   if (candidates.length > 0) return candidates;
@@ -525,6 +533,10 @@ export async function buildPrototypePathCatalog(
   const paths = enumeration.paths.map((path, index) =>
     createPrototypePathDescriptor(path, index, frameNames)
   );
+  // Every route stays selectable, but the default respects the flow starting
+  // points set in Figma. Without any, it considers every route.
+  const flowStarts = new Set(await getConnectedPrototypeStartFrameIds(graph));
+  const flowPaths = paths.filter(path => path.startNodeId !== null && flowStarts.has(path.startNodeId));
 
   return {
     paths,
@@ -534,7 +546,7 @@ export async function buildPrototypePathCatalog(
     // complete reliable candidate so large branching prototypes can reach first value
     // without forcing a manual route decision. Keep the truncation flag so the
     // UI can explain that alternatives may not all be listed.
-    defaultPathId: getRecommendedPathId(paths.map(path => ({
+    defaultPathId: getRecommendedPathId((flowPaths.length > 0 ? flowPaths : paths).map(path => ({
       id: path.id,
       frameCount: path.frameCount,
       preflightStatus: path.preflight.status,

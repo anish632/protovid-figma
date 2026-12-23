@@ -61,3 +61,11 @@ test('only a checkout with a different known email belongs to another account', 
   assert.equal(storage.isOtherAccountsCheckout(checkout(storage, { email: 'A@example.com ' }), 'a@example.com'), false);
   assert.equal(storage.isOtherAccountsCheckout(checkout(storage, { email: 'b@example.com' }), 'a@example.com'), true);
 });
+
+test('switching accounts abandons a checkout that was opened without an email', () => {
+  const { storage } = loadStorage();
+  assert.equal(storage.isOtherAccountsCheckout(checkout(storage), 'b@example.com', 'a@example.com'), true);
+  assert.equal(storage.isOtherAccountsCheckout(checkout(storage), 'a@example.com', 'a@example.com'), false);
+  // First email on this installation: the open checkout is still theirs.
+  assert.equal(storage.isOtherAccountsCheckout(checkout(storage), 'b@example.com', ''), false);
+});

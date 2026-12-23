@@ -36,17 +36,43 @@ const SLOW_POLL_EVERY = 3;
 const POLL_WINDOW_MS = 10 * 60 * 1000;
 // Every click back into the plugin fires a focus event.
 const RECOVERY_THROTTLE_MS = 5000;
-const MAX_POLL_TICKS = POLL_WINDOW_MS / POLL_INTERVAL_MS;
+// A stalled request must not hold the poll open past its window.
+const REQUEST_TIMEOUT_MS = 15 * 1000;
 
-async function fetchConfirmedEmail(sessionId: string): Promise<string | null> {
-  const response = await fetch(`${BACKEND_URL}/api/billing/confirm-session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId })
-  });
-  if (!response.ok) return null;
+async function postJson(path: string, body: unknown): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${BACKEND_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    // Read the body inside the timeout too: it can stall after the headers.
+    const text = await response.text();
+    return new Response(text || null, { status: response.status });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const CHECKOUT_ENDED_NOTICE = 'That checkout no longer gives access. If you paid with another email, use Restore purchase.';
+
+type SessionCheck =
+  | { status: 'paid'; email: string }
+  | { status: 'pending' }
+  /** Checking again cannot help: the access has ended or the session is unusable. */
+  | { status: 'ended' };
+
+async function checkSession(sessionId: string): Promise<SessionCheck> {
+  const response = await postJson('/api/billing/confirm-session', { sessionId });
+  if (response.status === 410 || response.status === 400) return { status: 'ended' };
+  if (!response.ok) return { status: 'pending' };
   const data = await response.json();
-  return data.confirmed && typeof data.email === 'string' && data.email ? data.email : null;
+  return data.confirmed && typeof data.email === 'string' && data.email
+    ? { status: 'paid', email: data.email }
+    : { status: 'pending' };
 }
 
 export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanRef, checkoutReturnStageRef }: CheckoutFlowDeps) {
@@ -93,8 +119,33 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
     });
     // Notify plugin code so it persists the account email and entitlement.
     parent.postMessage({
-      pluginMessage: { type: 'validate-license', data: { licenseKey: confirmedEmail } }
+      pluginMessage: {
+        type: 'validate-license',
+        data: {
+          licenseKey: confirmedEmail,
+          confirmed: true,
+          // An email lookup proves the account is paid, not that this session was.
+          sessionId: source === 'plugin_poll' ? '' : sessionId,
+        },
+      }
     }, '*');
+  };
+
+  // The saved checkout can no longer grant access, so stop offering to check it.
+  const dropEndedCheckout = (sessionId: string, notice: string | null) => {
+    settledSessionRef.current = sessionId;
+    setState(prev => ({
+      ...prev,
+      stage: prev.stage === 'checking-payment' ? 'setup' : prev.stage,
+      paymentCheckAvailable: false,
+      pendingCheckoutUrl: '',
+      pendingCheckoutEmail: '',
+      pendingCheckoutPlan: '',
+      pendingCheckoutSessionId: '',
+      checkoutState: 'idle',
+      notice: notice ?? prev.notice,
+    }));
+    parent.postMessage({ pluginMessage: { type: 'clear-pending-checkout', data: { sessionId } } }, '*');
   };
 
   // Quietly checks a checkout the buyer may have finished while the plugin was
@@ -105,10 +156,16 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
     lastRecoveryAtRef.current = Date.now();
     recoveryInFlightRef.current = true;
     try {
-      const confirmedEmail = await fetchConfirmedEmail(sessionId);
-      if (!confirmedEmail) return;
+      const result = await checkSession(sessionId);
+      // The account was switched while this was in flight.
+      if (stateRef.current.pendingCheckoutSessionId !== sessionId) return;
+      if (result.status === 'pending') return;
       stopPaymentPolling();
-      applyConfirmedPayment(confirmedEmail, plan === 'large_export' ? 'large_export' : 'monthly', 'session_recovery', sessionId);
+      if (result.status === 'ended') {
+        dropEndedCheckout(sessionId, stateRef.current.stage === 'checking-payment' ? CHECKOUT_ENDED_NOTICE : null);
+        return;
+      }
+      applyConfirmedPayment(result.email, plan === 'large_export' ? 'large_export' : 'monthly', 'session_recovery', sessionId);
     } catch (_error) {
       // Offline or a server hiccup: the next focus or launch tries again.
     } finally {
@@ -138,6 +195,7 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
       plan: confirmedPlan,
     }, { dedupeByExport: true });
 
+    const deadline = Date.now() + POLL_WINDOW_MS;
     let ticks = 0;
     let attempts = 0;
     let requestInFlight = false;
@@ -160,7 +218,7 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
       if (pollGenerationRef.current !== pollGeneration) return;
       ticks++;
       if (requestInFlight) return;
-      if (ticks > FAST_POLL_ATTEMPTS && ticks < MAX_POLL_TICKS && ticks % SLOW_POLL_EVERY !== 0) return;
+      if (ticks > FAST_POLL_ATTEMPTS && Date.now() < deadline && ticks % SLOW_POLL_EVERY !== 0) return;
 
       requestInFlight = true;
       attempts++;
@@ -169,10 +227,14 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
         // Prefer sessionId confirmation: it works even when we never collected an
         // email up front (Stripe captured it on the hosted checkout page).
         if (sessionId) {
-          const confirmedEmail = await fetchConfirmedEmail(sessionId);
+          const result = await checkSession(sessionId);
           if (pollGenerationRef.current !== pollGeneration) return;
-          if (confirmedEmail) {
-            settlePaymentConfirmed(confirmedEmail, 'session_confirm');
+          if (result.status === 'paid') {
+            settlePaymentConfirmed(result.email, 'session_confirm');
+            return;
+          }
+          if (result.status === 'ended') {
+            if (finishCurrentPoll()) dropEndedCheckout(sessionId, CHECKOUT_ENDED_NOTICE);
             return;
           }
         }
@@ -180,11 +242,7 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
         // Email fallback: returning buyers, or checkouts resumed without a
         // sessionId, are still detected by validating the known account email.
         if (email) {
-          const response = await fetch(`${BACKEND_URL}/api/validate-license`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ licenseKey: email })
-          });
+          const response = await postJson('/api/validate-license', { licenseKey: email });
 
           if (response.ok) {
             const data = await response.json();
@@ -201,7 +259,7 @@ export function useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanR
         requestInFlight = false;
       }
 
-      if (ticks >= MAX_POLL_TICKS) {
+      if (Date.now() >= deadline) {
         if (!finishCurrentPoll()) return;
         setState(prev => ({
           ...prev,

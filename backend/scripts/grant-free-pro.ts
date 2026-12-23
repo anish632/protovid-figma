@@ -6,6 +6,9 @@
 
 import { getSubscription, setSubscription } from '@/lib/storage';
 import { recordEvent } from '@/lib/events';
+import { loadEnv } from './loadEnv.mjs';
+
+loadEnv();
 
 async function grantFreePro(email: string, months: number) {
   try {

@@ -540,7 +540,9 @@ interface ExportPreviewProps {
 export function ExportPreview({ url, format }: ExportPreviewProps) {
   const [playable, setPlayable] = useState(true);
   useEffect(() => setPlayable(true), [url]);
-  if (!playable) return null;
+  if (!playable) {
+    return <p class="export-preview-unavailable" role="status">Preview unavailable here. Download the file to check it.</p>;
+  }
 
   return (
     <div class="export-preview">

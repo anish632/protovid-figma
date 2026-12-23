@@ -115,9 +115,9 @@
           pathEnumerationTruncated: false,
         },
         savedEmail: isPro || billingKind ? 'designer@example.com' : '',
-        // `pending=paid|unpaid` mimics reopening the plugin after an email-less checkout.
+        // `pending=paid|unpaid|expired|ended` mimics reopening the plugin after an email-less checkout.
         pendingCheckout: params.get('pending') ? {
-          email: '', url: 'https://example.invalid/preview-checkout', plan: 'large_export', sessionId: 'cs_test_preview',
+          email: '', url: params.get('pending') === 'expired' ? '' : 'https://example.invalid/preview-checkout', plan: 'large_export', sessionId: 'cs_test_preview',
         } : null,
         unconnectedFrameCount: hasPrototype ? 0 : Number(params.get('unconnected') || 0),
         entitlement: entitlementUnavailable ? null : isPro ? proEntitlement : freeEntitlement,
@@ -159,7 +159,7 @@
             const paid = params.get('pending') === 'paid';
             return Promise.resolve(new Response(
               JSON.stringify(paid ? { confirmed: true, email: 'buyer@example.com' } : { confirmed: false }),
-              { status: paid ? 200 : 409 },
+              { status: paid ? 200 : params.get('pending') === 'ended' ? 410 : 409 },
             ));
           };
         }
@@ -208,8 +208,11 @@
 
       if (message.type === 'validate-license') {
         window.__harnessStats.licenseEmail = message.data.licenseKey;
+        window.__harnessStats.licenseSessionId = message.data.sessionId;
         send('license-validated', { isValid: true, licenseKey: message.data.licenseKey, entitlement: { ...proEntitlement, billingAccessKind: 'one_time_access' } });
       }
+
+      if (message.type === 'clear-pending-checkout') window.__harnessStats.clearedCheckout = message.data.sessionId;
 
       if (message.type === 'create-example-prototype') window.__harnessStats.exampleSlug = message.data.slug;
 

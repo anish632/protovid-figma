@@ -4,6 +4,7 @@ import {
   getCheckoutEmail,
   getCheckoutEventMetadata,
   getCheckoutSubscriptionUpdate,
+  resolveCheckoutUpdate,
 } from './checkoutConfirmation.js';
 
 test('checkout confirmation uses customer details email when present', () => {
@@ -166,4 +167,22 @@ test('re-confirming an old Project Pass session does not restart its access wind
 
   assert.equal(new Date(update.currentPeriodEnd!).getTime(), createdMs + 8 * DAY);
   assert.ok(new Date(update.currentPeriodEnd!).getTime() < Date.now());
+});
+
+test('a replayed Project Pass never replaces a subscription or longer access', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+  const account = (overrides = {}) => ({
+    email: 'buyer@example.com', tier: 'free', status: 'active', exportsThisMonth: 0, lastResetMonth: '2026-12', ...overrides,
+  }) as any;
+  const pass = { tier: 'pro', status: 'active', currentPeriodEnd: inDays(5) } as any;
+
+  assert.equal(resolveCheckoutUpdate(account({ tier: 'pro', stripeSubscriptionId: 'sub_new' }), pass), null);
+  assert.equal(resolveCheckoutUpdate(account({ tier: 'pro', currentPeriodEnd: inDays(30) }), pass), null);
+  assert.equal(resolveCheckoutUpdate(account({ tier: 'pro', currentPeriodEnd: inDays(1) }), pass), pass);
+  assert.equal(resolveCheckoutUpdate(account(), pass), pass);
+  assert.equal(resolveCheckoutUpdate(account({ status: 'canceled', stripeSubscriptionId: 'sub_old' }), pass), pass);
+
+  const studio = { tier: 'pro', status: 'active', stripeSubscriptionId: 'sub_new' } as any;
+  assert.equal(resolveCheckoutUpdate(account({ tier: 'pro', currentPeriodEnd: inDays(5) }), studio), studio);
 });

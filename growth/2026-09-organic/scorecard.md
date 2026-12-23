@@ -44,7 +44,7 @@ Fresh Stripe report covers the configured account without product filtering; con
 
 ## Source links and attribution boundaries
 
-Use utm_source, utm_medium, utm_campaign=organic_examples_202609 and utm_content per asset. Copy exact links from publication-copy.md and walkthrough-scripts.md. First-party tutorial CTAs use source=guide_client_delivery, guide_saas_walkthrough, guide_portfolio_case_study; the local allowlist fix also recognizes first_export_guide. Redirects remain available if analytics fails.
+Use utm_source, utm_medium, utm_campaign=organic_examples_202609 and utm_content per asset. These values belong to the September plan, which is archived along with the links in publication-copy.md. For a new campaign, set a new utm_campaign and record its links with that campaign's plan (currently `growth/2026-12-compound-growth-sprint.md`). First-party tutorial CTAs use source=guide_client_delivery, guide_saas_walkthrough, guide_portfolio_case_study; the local allowlist fix also recognizes first_export_guide. Redirects remain available if analytics fails.
 
 Current implementation records the allowed redirect source as `viral_growth_action` / `figma_install_clicked`. That means an outbound click, not installation or activation. Website pages now record a browser-local web actor and first/last UTMs, with a 90-day inactivity expiry; pricing checkout, paid checkout events, and Figma outbound-click events retain the website actor and both UTM touches. The web actor still cannot be joined across the Figma Community install boundary, so report installs and plugin activations as unattributed. `web_page_viewed` includes non-marketing routes; filter by page before using it as a traffic denominator.
 

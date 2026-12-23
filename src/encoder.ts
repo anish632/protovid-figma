@@ -2,6 +2,7 @@
 // Primary: WebCodecs API (VideoEncoder) + mp4-muxer -> H.264 MP4 (no server needed)
 // Fallback: pure-JS MJPEG AVI, then backend FFmpeg transcode to MP4
 
+import { fitWithin } from './frameFit';
 import { Muxer as MP4Muxer, ArrayBufferTarget as MP4ArrayBufferTarget, type MuxerOptions as MP4MuxerOptions } from 'mp4-muxer';
 import { Muxer as WebMMuxer, ArrayBufferTarget as WebMArrayBufferTarget, type MuxerOptions as WebMMuxerOptions } from 'webm-muxer';
 import { BACKEND_MAX_UPLOAD_BYTES, getPayloadPreflight } from './exportPreflight';
@@ -385,6 +386,30 @@ function applyEasing(t: number, easing: string): number {
   }
 }
 
+// Draws one screen into the video area at (x, y), filling any space its shape
+// leaves with black so the bars fade and slide along with the screen.
+function drawScreen(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasImageSource,
+  x: number,
+  y: number,
+  boxWidth: number,
+  boxHeight: number
+) {
+  const { width: sourceWidth, height: sourceHeight } = img as { width: number; height: number };
+  const fit = fitWithin(sourceWidth, sourceHeight, boxWidth, boxHeight);
+  ctx.fillStyle = '#000';
+  if (fit.x > 0) {
+    ctx.fillRect(x, y, fit.x, boxHeight);
+    ctx.fillRect(x + fit.x + fit.width, y, fit.x, boxHeight);
+  }
+  if (fit.y > 0) {
+    ctx.fillRect(x, y, boxWidth, fit.y);
+    ctx.fillRect(x, y + fit.y + fit.height, boxWidth, fit.y);
+  }
+  ctx.drawImage(img, x + fit.x, y + fit.y, fit.width, fit.height);
+}
+
 function drawStill(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -395,7 +420,7 @@ function drawStill(
 ) {
   ctx.clearRect(0, 0, width, height);
   ctx.globalAlpha = 1;
-  ctx.drawImage(img, (width - originalWidth) / 2, (height - originalHeight) / 2, originalWidth, originalHeight);
+  drawScreen(ctx, img, (width - originalWidth) / 2, (height - originalHeight) / 2, originalWidth, originalHeight);
 }
 
 function drawTransitionFrame(
@@ -415,9 +440,9 @@ function drawTransitionFrame(
   ctx.globalAlpha = 1;
 
   if (plan.kind === 'crossfade' || plan.kind === 'smart-animate') {
-    ctx.drawImage(prevImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox, oy, originalWidth, originalHeight);
     ctx.globalAlpha = e;
-    ctx.drawImage(curImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, curImg, ox, oy, originalWidth, originalHeight);
     ctx.globalAlpha = 1;
     return;
   }
@@ -433,11 +458,11 @@ function drawTransitionFrame(
   }
 
   if (plan.push) {
-    ctx.drawImage(prevImg, ox - ux * width * e, oy - uy * height * e, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox - ux * width * e, oy - uy * height * e, originalWidth, originalHeight);
   } else {
-    ctx.drawImage(prevImg, ox, oy, originalWidth, originalHeight);
+    drawScreen(ctx, prevImg, ox, oy, originalWidth, originalHeight);
   }
-  ctx.drawImage(curImg, ox + ux * width * (1 - e), oy + uy * height * (1 - e), originalWidth, originalHeight);
+  drawScreen(ctx, curImg, ox + ux * width * (1 - e), oy + uy * height * (1 - e), originalWidth, originalHeight);
 }
 
 function drawAsset(

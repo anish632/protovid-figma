@@ -31,6 +31,7 @@ import {
   collectPrototypeFrameSummaries,
   getCatalogFrameIds,
   getPrototypePathStartFrameIds,
+  isExportableFrame,
   resolvePrototypePathForExport,
   type PrototypeFrame,
 } from './sandbox/prototypeGraph';
@@ -340,9 +341,9 @@ async function addReexportButton(settings: ProtoVidExportSettings) {
   try {
     const startFrameId = settings.selectedPathFrameIds?.[0];
     const startFrame = startFrameId ? await figma.getNodeByIdAsync(startFrameId) : null;
-    if (!startFrame || startFrame.type !== 'FRAME') return;
+    if (!startFrame || !isExportableFrame(startFrame)) return;
     const relaunchData = { [REEXPORT_COMMAND]: `Last export: ${settings.resolution} ${settings.format.toUpperCase()}` };
-    startFrame.setRelaunchData(relaunchData);
+    (startFrame as FrameNode | ComponentNode | ComponentSetNode).setRelaunchData(relaunchData);
     let parent: BaseNode | null = startFrame.parent;
     while (parent && parent.type !== 'PAGE') parent = parent.parent;
     if (parent?.type === 'PAGE') parent.setRelaunchData(relaunchData);
@@ -462,8 +463,14 @@ figma.ui.onmessage = async (msg: { type: string; data?: any }) => {
         break;
 
       case 'validate-license':
-        await handleValidateLicense(msg.data.licenseKey);
+        await handleValidateLicense(msg.data.licenseKey, msg.data.confirmed === true, msg.data.sessionId);
         break;
+
+      case 'clear-pending-checkout': {
+        const pending = await loadPendingCheckout();
+        if (pending?.sessionId === msg.data.sessionId) await clearPendingCheckout();
+        break;
+      }
 
       case 'cancel':
         figma.closePlugin();
@@ -561,8 +568,10 @@ async function handleSaveEmail(email: string, source = 'account') {
   if (previousEmail && previousEmail !== normalized) {
     await clearBillingManagementCapability();
   }
-  if (pendingCheckout && isOtherAccountsCheckout(pendingCheckout, normalized)) {
+  let pendingCheckoutCleared = false;
+  if (pendingCheckout && isOtherAccountsCheckout(pendingCheckout, normalized, previousEmail)) {
     await clearPendingCheckout();
+    pendingCheckoutCleared = true;
   }
 
   await saveEmail(normalized);
@@ -574,9 +583,14 @@ async function handleSaveEmail(email: string, source = 'account') {
   }
 
   const entitlement = await loadEntitlement(normalized);
-  if (entitlement.isPaid && pendingCheckoutMatchesAccount) {
-    await exchangeCheckoutSessionForManagementToken(pendingCheckout?.sessionId, normalized);
+  if (entitlement.isPaid && pendingCheckout && !pendingCheckoutCleared) {
+    if (pendingCheckoutMatchesAccount) {
+      await exchangeCheckoutSessionForManagementToken(pendingCheckout.sessionId, normalized);
+    }
+    // Access is already restored. Confirming an email-less checkout later could
+    // switch this installation to somebody else's account.
     await clearPendingCheckout();
+    pendingCheckoutCleared = true;
   }
 
   figma.ui.postMessage({
@@ -584,6 +598,7 @@ async function handleSaveEmail(email: string, source = 'account') {
     data: {
       email: normalized,
       entitlement,
+      pendingCheckoutCleared,
       trialExpired: false,
       daysSinceFirstExport
     }
@@ -1007,14 +1022,17 @@ async function handleExportVideo(settings: ProtoVidExportSettings) {
 }
 
 // Validate license (email-based — checks Stripe subscription)
-async function handleValidateLicense(licenseKey: string) {
-  const isValid = await validateLicense(licenseKey);
+// `confirmed` means the UI already had this payment confirmed by the backend, so
+// a failed lookup here must not take the access away again. `confirmedSessionId`
+// is the Stripe session that proved it.
+async function handleValidateLicense(licenseKey: string, confirmed = false, confirmedSessionId = '') {
+  const isValid = await validateLicense(licenseKey) || confirmed;
   trackEvent('license_validate', { isValid });
   const entitlement = isValid
-    ? await loadEntitlement(licenseKey.toLowerCase().trim()).catch(() => currentEntitlement)
+    ? await loadEntitlement(licenseKey.toLowerCase().trim()).catch(() => confirmed ? null : currentEntitlement)
     : currentEntitlement;
 
-  if (entitlement?.isPaid || isValid) {
+  if (entitlement?.isPaid ?? isValid) {
     // Anonymous checkout means no email was stored before payment. Persist the
     // confirmed buyer's email (the license key is their email) so their access
     // survives across sessions.
@@ -1025,9 +1043,12 @@ async function handleValidateLicense(licenseKey: string) {
     const savedEmail = await loadEmail();
     const pendingCheckout = await loadPendingCheckout();
     if (pendingCheckout) {
-      // An email-less checkout belongs to this buyer: the UI got `licenseKey`
-      // from the confirmed Stripe session.
-      if (savedEmail && !isOtherAccountsCheckout(pendingCheckout, savedEmail)) {
+      // An email-less checkout belongs to this buyer only if its own session is
+      // the one that was confirmed.
+      const isBuyersCheckout = pendingCheckout.email
+        ? !isOtherAccountsCheckout(pendingCheckout, savedEmail || '')
+        : Boolean(confirmedSessionId) && pendingCheckout.sessionId === confirmedSessionId;
+      if (savedEmail && isBuyersCheckout) {
         await exchangeCheckoutSessionForManagementToken(pendingCheckout.sessionId, savedEmail);
       }
       await clearPendingCheckout();

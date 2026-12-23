@@ -12,7 +12,12 @@ import { loadEnv } from './loadEnv.mjs';
 import { getRefundedAmountCents, summarizeChargeRevenue } from '../lib/revenue';
 
 
-loadEnv();
+try {
+  loadEnv();
+} catch (error) {
+  // Credentials set in the shell are enough without the pulled file.
+  if (!process.env.STRIPE_SECRET_KEY) throw error;
+}
 
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const dbUrl = process.env.NEON_DATABASE_URL;

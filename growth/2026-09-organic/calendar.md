@@ -1,4 +1,6 @@
-# 30-day organic distribution calendar
+# 30-day organic distribution calendar — archived September plan
+
+Not active. The current plan is `growth/2026-12-compound-growth-sprint.md`. Copy and links in publication-copy.md are out of date; do not publish from them.
 
 Day 1 is the first authorized publication day; no campaign has started. Owner: one operator, asynchronous work only. Week budgets: 5h, 4h, 4h, 4h, plus 1h on days 29–30 (18h total). Budgets include written replies and measurement. If permission or output verification is pending, complete local preparation and shift publication dates; do not compress into a posting blast.
 

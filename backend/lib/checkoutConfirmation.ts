@@ -1,5 +1,6 @@
 import type Stripe from 'stripe';
 import type { Subscription } from './storage';
+import { getBillingAccessType } from './billingAccess';
 import { LARGE_FLOW_PASS_ACCESS_DAYS } from './plans';
 
 type CheckoutLike = Pick<
@@ -49,6 +50,25 @@ export function getCheckoutSubscriptionUpdate(session: CheckoutLike): Partial<Su
     stripeSubscriptionId: typeof session.subscription === 'string' ? session.subscription : undefined,
     currentPeriodEnd: undefined,
   };
+}
+
+/**
+ * The write a completed checkout should make, or null when the account must be
+ * left alone: a replayed Project Pass never replaces a live subscription or
+ * access that already lasts longer.
+ */
+export function resolveCheckoutUpdate(
+  existing: Subscription,
+  update: Partial<Subscription>,
+): Partial<Subscription> | null {
+  if (update.stripeSubscriptionId || !update.currentPeriodEnd) return update;
+  const existingAccess = getBillingAccessType(existing);
+  if (existingAccess === 'subscription') return null;
+  if (
+    existingAccess === 'one_time_access' &&
+    (!existing.currentPeriodEnd || new Date(existing.currentPeriodEnd) >= new Date(update.currentPeriodEnd))
+  ) return null;
+  return update;
 }
 
 export function getCheckoutEventMetadata(

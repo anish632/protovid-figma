@@ -136,9 +136,13 @@ export async function saveEmail(email: string) {
 const CHECKOUT_LINK_MS = 24 * 60 * 60 * 1000;
 const PENDING_CONFIRMATION_MS = 7 * CHECKOUT_LINK_MS;
 
-/** True when a saved checkout was started by a different, known account. */
-export function isOtherAccountsCheckout(checkout: PendingCheckout, email: string): boolean {
-  const checkoutEmail = checkout.email.toLowerCase().trim();
+/**
+ * True when a saved checkout was started by a different account. A checkout
+ * without an email belongs to whichever account was signed in, so pass
+ * `previousEmail` when the account is being switched.
+ */
+export function isOtherAccountsCheckout(checkout: PendingCheckout, email: string, previousEmail = ''): boolean {
+  const checkoutEmail = (checkout.email || previousEmail).toLowerCase().trim();
   return Boolean(checkoutEmail) && checkoutEmail !== email.toLowerCase().trim();
 }
 
