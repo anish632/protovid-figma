@@ -18,8 +18,8 @@ No native Figma file or actual ProtoVid video was created in this session: no ca
 | 02 — Assign the next step | Assign the next step | Landing page review · Assign to Alex · Due Friday | Save assignment |
 | 03 — Ready for this week | Ready for this week | Landing page review · Alex · Planned | View board |
 
-4. In Prototype, connect the first frame to the second and the second to the third: On click → Navigate to → Dissolve → 300 ms → Ease in and out. Leave the last frame without an outgoing connection. Set the first frame as the flow starting point. Keep all three on this page.
-5. Run ProtoVid, refresh the flow, and confirm all three frames appear in this order. If none appear, inspect the Navigate to destinations; adjacent frames alone are not a flow.
+4. Leave the three frames unlinked for the fastest setup, or connect them in Prototype with On click → Navigate to → Dissolve → 300 ms → Ease in and out. If unlinked, ProtoVid can connect them left-to-right; you can change the order afterward.
+5. Run ProtoVid and confirm all three frames appear in the intended order. If ProtoVid connects them left-to-right, review the positions and rewire the route in Figma when the story needs a different order.
 6. Select MP4, 720p, and a two-second frame duration if the installed version offers that control. Export and download the proof. Record the actual runtime rather than claiming a fixed duration; rendering and transition timing can differ.
 7. Play the entire downloaded file. Check sequence, text, crop, transitions, and watermark. The free plan currently includes one watermarked export each month; choose one example for the free proof. Do not promise three free videos. A failed encode should restore its reserved allowance.
 8. Save the Figma file as your master. Duplicate the page for the next project; replace copy and reconnect any changed destinations. For a clean final export, the displayed Project Pass is $4 once for seven days; Studio is $5/month, recurring until canceled. Check checkout before paying.

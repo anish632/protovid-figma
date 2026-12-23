@@ -530,8 +530,8 @@ export async function buildPrototypePathCatalog(
     paths,
     pathSelectionRequired: paths.length > 1,
     // Even when enumeration reaches the safety cap, every emitted candidate
-    // has already been validated as a connected route. Pick the shortest
-    // reliable candidate so large branching prototypes can reach first value
+    // has already been validated as a connected route. Pick the most
+    // complete reliable candidate so large branching prototypes can reach first value
     // without forcing a manual route decision. Keep the truncation flag so the
     // UI can explain that alternatives may not all be listed.
     defaultPathId: getRecommendedPathId(paths.map(path => ({

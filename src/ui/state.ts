@@ -8,6 +8,8 @@ export interface AppState {
   hasPrototype: boolean;
   frameCount: number;
   unconnectedFrameCount: number;
+  /** The connect button will use the frames selected on the canvas. */
+  connectSelection: boolean;
   prototypePaths: PrototypePath[];
   selectedPathId: string;
   pathSelectionRequired: boolean;

@@ -13,6 +13,9 @@
     ],
     "reasoning": "License validation via Stripe subscriptions and video encoding via backend API"
   },
+  "relaunchButtons": [
+    { "command": "reexport", "name": "Re-export walkthrough" }
+  ],
   "capabilities": [],
   "enableProposedApi": false
 }

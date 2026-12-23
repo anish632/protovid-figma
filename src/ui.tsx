@@ -32,6 +32,7 @@ import {
   AppHeader,
   EmptyState,
   ErrorState,
+  ExportPreview,
   ExportSummary,
   FileSummary,
   FlowStatus,
@@ -91,6 +92,7 @@ function App() {
     hasPrototype: false,
     frameCount: 0,
     unconnectedFrameCount: 0,
+    connectSelection: false,
     prototypePaths: [],
     selectedPathId: '',
     pathSelectionRequired: false,
@@ -182,6 +184,9 @@ function App() {
   // stop leaving them looping in the empty state.
   const consecutiveFlowFailuresRef = useRef(0);
   const stuckGuideAutoOpenedRef = useRef(false);
+  const scanSourceRef = useRef<'refresh' | 'page_change'>('refresh');
+  // Set when the page changes while an export is running or on screen.
+  const pageChangedRef = useRef(false);
   const pricingEmailRef = useRef('');
   const upgradeSourceRef = useRef<UpgradeSource>('upsell_card');
   const upgradePlanRef = useRef<CheckoutPlan>('monthly');
@@ -287,6 +292,7 @@ function App() {
             stage: 'setup',
             hasPrototype: msg.data.hasPrototype,
             unconnectedFrameCount: typeof msg.data.unconnectedFrameCount === 'number' ? msg.data.unconnectedFrameCount : 0,
+            connectSelection: msg.data.connectSelection === true,
             frameCount: msg.data.frameCount,
             prototypePaths: initPaths,
             pathSelectionRequired: msg.data.pathSelectionRequired === true,
@@ -299,12 +305,12 @@ function App() {
             projectId: typeof msg.data.projectId === 'string' ? msg.data.projectId : prev.projectId,
             entitlementError: msg.data.entitlementError === true,
             userEmail: msg.data.savedEmail || '',
-            paymentCheckAvailable: msg.data.pendingCheckout?.email ? true : prev.paymentCheckAvailable,
+            paymentCheckAvailable: msg.data.pendingCheckout?.url ? true : prev.paymentCheckAvailable,
             pendingCheckoutUrl: msg.data.pendingCheckout?.url || '',
             pendingCheckoutEmail: msg.data.pendingCheckout?.email || '',
             pendingCheckoutPlan: msg.data.pendingCheckout?.plan || '',
             pendingCheckoutSessionId: msg.data.pendingCheckout?.sessionId || '',
-            checkoutState: msg.data.pendingCheckout?.email ? 'pending' : prev.checkoutState,
+            checkoutState: msg.data.pendingCheckout?.url ? 'pending' : prev.checkoutState,
             trialExpired: msg.data.trialExpired || false,
             daysSinceFirstExport: msg.data.daysSinceFirstExport || null,
             flowAnalysis: msg.data.flow || null,
@@ -315,6 +321,9 @@ function App() {
             frameCount: msg.data.frameCount || 0,
             reason: msg.data.hasPrototype ? 'connected_path' : 'no_connected_path',
           });
+          if (msg.data.pendingCheckout?.sessionId) {
+            void recoverPendingPayment(msg.data.pendingCheckout.sessionId, msg.data.pendingCheckout.plan || '');
+          }
           if (msg.data.hasPrototype) {
             consecutiveFlowFailuresRef.current = 0;
           } else {
@@ -328,6 +337,19 @@ function App() {
           }
           break;
           }
+
+        case 'connectable-frames':
+          setState(prev => prev.hasPrototype ? prev : {
+            ...prev,
+            unconnectedFrameCount: msg.data.unconnectedFrameCount,
+            connectSelection: msg.data.connectSelection === true,
+          });
+          break;
+
+        case 'page-changed':
+          if (stateRef.current.stage === 'setup') handleScanPrototype('page_change');
+          else pageChangedRef.current = true;
+          break;
 
         case 'export-context':
           setState(prev => ({
@@ -361,7 +383,8 @@ function App() {
             notice: restored
               ? getRestoreResultModel(paidAccessFound ? 'restored' : 'not-found').message
               : switched
-                ? paidAccessFound ? 'Account switched. Studio is active.' : 'Account switched. Your free allowance is available.'
+                ? paidAccessFound
+                  ? `Account switched. ${msg.data.entitlement?.billingAccessKind === 'one_time_access' ? 'Project Pass' : 'Studio'} is active.` : 'Account switched. Your free allowance is available.'
                 : savedFromSuccess
                   ? 'Email saved. Upgrade checkout will be faster next time.'
                   : prev.notice
@@ -382,6 +405,7 @@ function App() {
             hasPrototype: scannedFrameCount > 0,
             frameCount: scannedFrameCount,
             unconnectedFrameCount: typeof msg.data.unconnectedFrameCount === 'number' ? msg.data.unconnectedFrameCount : 0,
+            connectSelection: msg.data.connectSelection === true,
             prototypePaths: Array.isArray(msg.data.paths) ? msg.data.paths : prev.prototypePaths,
             pathSelectionRequired: msg.data.pathSelectionRequired === true,
             pathEnumerationTruncated: msg.data.pathEnumerationTruncated === true,
@@ -394,13 +418,13 @@ function App() {
                 : 'No prototype connections found yet.'
           }));
           trackUiEvent(scannedFrameCount > 0 ? 'flow_detected' : 'flow_detection_failed', {
-            source: 'refresh',
+            source: scanSourceRef.current,
             frameCount: scannedFrameCount,
             reason: scannedFrameCount > 0 ? 'connected_path' : 'no_connected_path',
           });
           if (scannedFrameCount > 0) {
             consecutiveFlowFailuresRef.current = 0;
-          } else {
+          } else if (scanSourceRef.current === 'refresh') {
             handleFlowDetectionFailure('refresh');
           }
           if (scannedFrameCount > 0 && msg.data.pathSelectionRequired === true && msg.data.defaultPathId) {
@@ -1124,8 +1148,9 @@ function App() {
     });
   };
 
-  const handleExport = () => {
+  const handleExport = (resolutionOverride?: Resolution) => {
     if (state.stage === 'exporting') return;
+    const settings = resolutionOverride ? { ...state.settings, resolution: resolutionOverride } : state.settings;
     if (!state.entitlement) {
       setState(prev => ({
         ...prev,
@@ -1142,8 +1167,9 @@ function App() {
     if (!requestDecision.accepted) return;
     exportRequestGateRef.current = requestDecision.gate;
     trackUiEvent('export_clicked', {
-      resolution: state.settings.resolution,
-      format: state.settings.format,
+      resolution: settings.resolution,
+      format: settings.format,
+      switched_from_paid_resolution: resolutionOverride ? state.settings.resolution : null,
       isPremium: state.isPremium,
       remainingExports: state.entitlement.freeExportsRemaining,
       freeLimit: state.entitlement.freeExportsLimit,
@@ -1155,6 +1181,7 @@ function App() {
       error: null,
       notice: null,
       stage: 'exporting',
+      settings,
       activeExportFrameCount: selectedPathFrameCount,
       activeExportAttemptId: null,
       outputWidth: null,
@@ -1169,7 +1196,7 @@ function App() {
       pluginMessage: {
         type: 'export-video',
         data: {
-          ...state.settings,
+          ...settings,
           frameCount: selectedPathFrameCount,
           licenseKey: state.userEmail,
           selectedPathId: selectedPath?.id,
@@ -1179,8 +1206,9 @@ function App() {
     }, '*');
   };
 
-  const handleScanPrototype = () => {
-    trackUiEvent('flow_detection_started', { source: 'refresh' });
+  const handleScanPrototype = (source: 'refresh' | 'page_change' = 'refresh') => {
+    scanSourceRef.current = source;
+    trackUiEvent('flow_detection_started', { source });
     setState(prev => ({
       ...prev,
       stage: 'scanning',
@@ -1340,6 +1368,7 @@ function App() {
   const {
     checkoutFeedback,
     startPaymentPolling,
+    recoverPendingPayment,
     handleCancelPaymentCheck,
     handleCheckoutFeedback,
   } = useCheckoutFlow({ setState, stateRef, trackUiEvent, upgradePlanRef, checkoutReturnStageRef });
@@ -1373,7 +1402,7 @@ function App() {
       ...prev,
       settings: { ...prev.settings, resolution },
       error: null,
-      notice: selection.message,
+      notice: null,
     }));
   };
 
@@ -1482,6 +1511,7 @@ function App() {
     flowReady: state.hasPrototype,
     isExporting: state.stage === 'exporting',
     isCheckoutPending: state.checkoutState === 'opening',
+    hasPreviousExport: Boolean(state.savedExport),
   });
   const progressModel = getExportProgressModel(state.progress.percent);
   const baseErrorModel = state.error ? getRecoverableErrorModel(state.error) : null;
@@ -1525,11 +1555,14 @@ function App() {
   const conversionPrimaryPlan: CheckoutPlan = primaryActionBase.intent === 'upgrade' && freeUsed && showLargeFlowPassOffer
     ? 'large_export'
     : experimentPrimaryPlan;
+  const wantsPaidResolution = getResolutionSelection(state.settings.resolution, plan).requiresUpgrade;
   const primaryAction = primaryActionBase.intent === 'upgrade' && conversionPrimaryPlan === 'large_export'
     ? {
         ...primaryActionBase,
-        label: 'Buy Project Pass',
-        supportingText: `${state.largeFlowPassLabel} for seven days of clean HD/4K exports.`,
+        label: wantsPaidResolution
+          ? `Get clean ${state.settings.resolution} — ${state.largeFlowPassLabel}`
+          : `Buy Project Pass — ${state.largeFlowPassLabel}`,
+        supportingText: `One-time payment · ${state.largeFlowPassAccessDays} days of unlimited HD/4K exports · No watermark`,
       }
     : primaryActionBase.intent === 'upgrade'
       ? {
@@ -1538,6 +1571,9 @@ function App() {
           supportingText: `${PRO_PRICE_MONTHLY_DISPLAY} for recurring client-ready review workflows.`,
         }
       : primaryActionBase;
+  // Picking HD must not be a dead end for someone who came for the free export.
+  const offerFreeExport = primaryAction.intent === 'upgrade' && wantsPaidResolution && !freeUsed && remainingExports > 0;
+  const usesSavedPath = Boolean(selectedPath) && state.savedExport?.selectedPathId === selectedPath?.id;
   const selectedStartName = selectedPath?.startNodeName || null;
   const selectedEndName = selectedPath?.endNodeName || null;
   const resolutionLabel = state.outputWidth && state.outputHeight
@@ -1631,6 +1667,10 @@ function App() {
       downloadStarted: false,
       notice: null,
     }));
+    if (pageChangedRef.current) {
+      pageChangedRef.current = false;
+      handleScanPrototype('page_change');
+    }
   };
 
   const exportDetails = [
@@ -2039,6 +2079,7 @@ function App() {
   const accountMenu = (
     <AccountMenu
       isPro={state.isPremium}
+      planLabel={isOneTimeAccess ? 'Project Pass' : undefined}
       canManage={(state.isPremium || Boolean(state.entitlement?.billingNotice)) && !isOneTimeAccess}
       onRestore={handleStartRestorePurchase}
       onUseAnotherEmail={handleStartUseAnotherEmail}
@@ -2056,7 +2097,7 @@ function App() {
           primaryLabel={state.entitlementError ? 'Try again' : errorModel.primaryAction}
           secondaryLabel={errorModel.secondaryAction}
           onPrimary={handleErrorPrimary}
-          onSecondary={handleScanPrototype}
+          onSecondary={() => handleScanPrototype()}
         />
       )}
       {state.notice && (
@@ -2128,8 +2169,9 @@ function App() {
           <p class="state-eyebrow">Account</p>
           <h1 id="checkout-heading">{getCheckoutConfirmCopy(state.pendingCheckoutPlan).heading}</h1>
           <p class="state-description" role="status" aria-live="polite">{getCheckoutConfirmCopy(state.pendingCheckoutPlan).body}</p>
-          <InlineNotice>Your selected flow and export setup are preserved.</InlineNotice>
-          <button class="secondary-button" type="button" onClick={handleCancelPaymentCheck}>Back to export setup</button>
+          <InlineNotice>Take your time. This page updates by itself, and your flow and settings are saved.</InlineNotice>
+          {state.pendingCheckoutUrl && <button class="secondary-button" type="button" onClick={handleResumeCheckout}>Reopen checkout</button>}
+          <button class="text-button centered" type="button" onClick={handleCancelPaymentCheck}>Back to export setup</button>
         </main>
       )}
 
@@ -2141,11 +2183,12 @@ function App() {
               message={errorModel.message}
               reassurance="Your Figma file has not been changed."
               primaryLabel="Try again"
-              onPrimary={state.entitlementError ? handleRetryEntitlement : handleScanPrototype}
+              onPrimary={state.entitlementError ? handleRetryEntitlement : () => handleScanPrototype()}
             />
           )}
-          <EmptyState unconnectedFrameCount={state.unconnectedFrameCount} onRefresh={handleScanPrototype} onClose={handleClosePlugin} onOpenGuide={handleOpenSetupGuide} onConnectExistingFrames={() => {
-            trackUiEvent('setup_frames_autoconnect_requested', { frameCount: state.unconnectedFrameCount });
+          <EmptyState unconnectedFrameCount={state.unconnectedFrameCount} connectSelection={state.connectSelection} onRefresh={() => handleScanPrototype()} onClose={handleClosePlugin} onOpenGuide={handleOpenSetupGuide} onConnectExistingFrames={() => {
+            scanSourceRef.current = 'refresh';
+            trackUiEvent('setup_frames_autoconnect_requested', { frameCount: state.unconnectedFrameCount, from_selection: state.connectSelection });
             setState(prev => ({ ...prev, stage: 'scanning', error: null }));
             parent.postMessage({ pluginMessage: { type: 'connect-existing-frames' } }, '*');
           }} onCreateExample={(slug, source) => {
@@ -2164,15 +2207,25 @@ function App() {
             <main class="setup-screen">
               <h1 class="sr-only">ProtoVid export setup</h1>
               {feedback}
+              {state.paymentCheckAvailable && (state.userEmail || state.pendingCheckoutSessionId) && (
+                <section class="checkout-recovery" aria-label="Pending checkout">
+                  <div><strong>Finish checkout when ready</strong><span>Your flow, resolution, and path are saved.</span></div>
+                  <div class="recovery-actions">
+                    <button type="button" class="secondary-button" onClick={handleResumeCheckout}>Resume checkout</button>
+                    <button type="button" class="text-button" onClick={handleManualPaymentCheck}>Check payment status</button>
+                  </div>
+                </section>
+              )}
               <FlowStatus
                 frameCount={selectedPathFrameCount}
                 estimatedDuration={estimatedDuration}
                 allowance={isOneTimeAccess && accessEndLabel ? `Active through ${accessEndLabel}` : allowanceCopy}
                 isPro={state.isPremium}
+                planLabel={state.isPremium && isOneTimeAccess ? 'Project Pass' : undefined}
                 startName={selectedStartName}
                 endName={selectedEndName}
                 hasIssue={hasBlockingFlowError}
-                onRefresh={handleScanPrototype}
+                onRefresh={() => handleScanPrototype()}
                 onChoosePath={hasMultiplePaths ? openPathChooser : undefined}
               />
 
@@ -2182,7 +2235,7 @@ function App() {
               {state.flowAnalysis?.mixedDimensions && (
                 <InlineNotice tone="warning">Frame dimensions vary. ProtoVid will fit each frame to the selected output size.</InlineNotice>
               )}
-              {state.checkoutState === 'success' && state.isPremium && (
+              {state.checkoutState === 'success' && state.isPremium && !state.notice && (
                 <InlineNotice tone="success">
                   {isOneTimeAccess
                     ? getPaidAccessActivatedNotice('large_export')
@@ -2194,7 +2247,9 @@ function App() {
               )}
               {hasAutoSelectedPath && (
                 <InlineNotice tone="info">
-                  We selected the shortest reliable connected path for you. Review another route below if needed.
+                  {usesSavedPath
+                    ? 'Using the route from your last export. You can pick another below.'
+                    : `Your prototype has several routes. We picked one that shows ${selectedPathFrameCount} ${pluralize(selectedPathFrameCount, 'frame')}; you can pick another below.`}
                 </InlineNotice>
               )}
               {state.pathEnumerationTruncated && hasAutoSelectedPath && (
@@ -2259,20 +2314,15 @@ function App() {
 
               {emailCapturePanel && <SectionCard title="Account">{emailCapturePanel}</SectionCard>}
 
-              {state.paymentCheckAvailable && (state.userEmail || state.pendingCheckoutSessionId) && (
-                <section class="checkout-recovery" aria-label="Pending checkout">
-                  <div><strong>Finish checkout when ready</strong><span>Your flow, resolution, and path are saved.</span></div>
-                  <div class="recovery-actions">
-                    <button type="button" class="secondary-button" onClick={handleResumeCheckout}>Resume checkout</button>
-                    <button type="button" class="text-button" onClick={handleManualPaymentCheck}>Check payment</button>
-                  </div>
-                </section>
-              )}
-
               {accountMenu}
             </main>
           </div>
-          <StickyActionBar action={primaryAction} onAction={handlePrimaryAction} />
+          <StickyActionBar
+            action={primaryAction}
+            onAction={handlePrimaryAction}
+            secondaryLabel={offerFreeExport ? 'Export free in 720p instead' : undefined}
+            onSecondary={offerFreeExport ? () => handleExport('720p') : undefined}
+          />
         </>
       )}
 
@@ -2305,15 +2355,7 @@ function App() {
                 {state.notice}
               </InlineNotice>
             )}
-            <FileSummary data={{
-              filename: state.downloadFilename || `protovid-export.${state.settings.format}`,
-              duration: `≈ ${estimatedDurationSeconds} sec`,
-              frameCount: completedExportFrameCount,
-              resolution: resolutionLabel,
-              formatLabel: selectedFormatLabel,
-              watermark: state.isPremium ? 'None' : 'Included',
-              fileSize: fileSizeLabel,
-            }} />
+            <ExportPreview url={state.videoUrl} format={state.settings.format} />
             <SuccessActions
               downloadUrl={state.videoUrl}
               filename={state.downloadFilename || `protovid-export.${state.settings.format}`}
@@ -2351,15 +2393,10 @@ function App() {
             {checkoutFeedback && (
               <CheckoutFeedbackPrompt onAnswer={handleCheckoutFeedback} onDismiss={() => handleCheckoutFeedback('dismissed')} />
             )}
-            {reviewPromptVisible && (
-              <ReviewPrompt
-                onReview={handleOpenCommunityListing}
-                onDismiss={handleReviewDismiss}
-              />
-            )}
             {emailCapturePanel && <SectionCard title="Account">{emailCapturePanel}</SectionCard>}
             {!state.isPremium && !collectEmail && (
               <UpgradeCard
+                frameCount={completedExportFrameCount}
                 monthlyLabel={state.monthlyPriceLabel.replace('/mo', '/month')}
                 onMonthly={() => handleOpenCheckout('upsell_card', 'monthly')}
                 projectPassLabel={showLargeFlowPassOffer ? state.largeFlowPassLabel : null}
@@ -2367,6 +2404,12 @@ function App() {
                   ? () => handleOpenCheckout('large_flow_pass', 'large_export')
                   : undefined}
                 primaryOffer={experimentPrimaryPlan}
+              />
+            )}
+            {reviewPromptVisible && (
+              <ReviewPrompt
+                onReview={handleOpenCommunityListing}
+                onDismiss={handleReviewDismiss}
               />
             )}
             {showPostSuccessEmailSave && !collectEmail && (
@@ -2378,6 +2421,18 @@ function App() {
                 onDismiss={handleDismissPostSuccessEmail}
               />
             )}
+            <details class="file-details">
+              <summary>File details<Icon name="chevron" size={14} /></summary>
+              <FileSummary data={{
+                filename: state.downloadFilename || `protovid-export.${state.settings.format}`,
+                duration: `≈ ${estimatedDurationSeconds} sec`,
+                frameCount: completedExportFrameCount,
+                resolution: resolutionLabel,
+                formatLabel: selectedFormatLabel,
+                watermark: state.isPremium ? 'None' : 'Included',
+                fileSize: fileSizeLabel,
+              }} />
+            </details>
             {accountMenu}
           </main>
         </div>

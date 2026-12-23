@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 
-type ConfirmationState = 'idle' | 'confirming' | 'confirmed' | 'failed';
+type ConfirmationState = 'idle' | 'confirming' | 'confirmed' | 'pending' | 'error';
 
 export function SuccessConfirmation({ sessionId }: { sessionId?: string }) {
   const [state, setState] = useState<ConfirmationState>(sessionId ? 'confirming' : 'idle');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -21,10 +22,12 @@ export function SuccessConfirmation({ sessionId }: { sessionId?: string }) {
         });
 
         if (!canceled) {
-          setState(response.ok ? 'confirmed' : 'failed');
+          if (response.ok) setState('confirmed');
+          else if (response.status === 409) setState('pending');
+          else setState('error');
         }
       } catch (_error) {
-        if (!canceled) setState('failed');
+        if (!canceled) setState('error');
       }
     }
 
@@ -33,31 +36,41 @@ export function SuccessConfirmation({ sessionId }: { sessionId?: string }) {
     return () => {
       canceled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
 
   if (state === 'confirmed') {
     return (
-      <p style={{ color: '#166534', fontSize: 14, marginBottom: 16 }}>
-        Payment confirmed. Return to Figma and ProtoVid will unlock paid access automatically.
-      </p>
+      <div role="status" aria-live="polite">
+        <p style={{ color: '#86efac', fontSize: 16, marginBottom: 16 }}>Payment confirmed. Return to Figma; ProtoVid will unlock paid access automatically.</p>
+      </div>
     );
   }
 
-  if (state === 'failed') {
+  if (state === 'pending') {
     return (
-      <p style={{ color: '#92400e', fontSize: 14, marginBottom: 16 }}>
-        Payment succeeded, but confirmation is still catching up. Return to Figma and use Check payment status.
-      </p>
+      <div role="status" aria-live="polite">
+        <p style={{ color: '#fcd34d', fontSize: 15, marginBottom: 12 }}>This checkout is not marked paid yet. If you just completed payment, wait a moment and check again. Otherwise, return to Figma and use Check payment status.</p>
+        <button type="button" onClick={() => { setState('confirming'); setAttempt(value => value + 1); }} style={{ padding: '10px 16px', borderRadius: 6, border: '1px solid #66756b', background: '#17221b', color: '#fff', cursor: 'pointer' }}>Check again</button>
+      </div>
+    );
+  }
+
+  if (state === 'error') {
+    return (
+      <div role="status" aria-live="polite">
+        <p style={{ color: '#fcd34d', fontSize: 15, marginBottom: 12 }}>We could not verify this checkout right now. Return to Figma and use Check payment status, or try again here.</p>
+        <button type="button" onClick={() => { setState('confirming'); setAttempt(value => value + 1); }} style={{ padding: '10px 16px', borderRadius: 6, border: '1px solid #66756b', background: '#17221b', color: '#fff', cursor: 'pointer' }}>Try again</button>
+      </div>
     );
   }
 
   if (state === 'confirming') {
     return (
-      <p style={{ color: '#555', fontSize: 14, marginBottom: 16 }}>
+      <p role="status" aria-live="polite" style={{ color: '#cbd5e1', fontSize: 14, marginBottom: 16 }}>
         Confirming your paid access...
       </p>
     );
   }
 
-  return null;
+  return <p style={{ color: '#cbd5e1', fontSize: 15 }}>Return to ProtoVid in Figma and use Check payment status to confirm access.</p>;
 }

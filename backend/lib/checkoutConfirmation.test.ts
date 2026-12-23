@@ -150,3 +150,20 @@ test('checkout confirmation builds temporary Pro access for large flow pass', ()
   assert.ok(periodEnd >= before + accessMs - 1000);
   assert.ok(periodEnd <= Date.now() + accessMs + 1000);
 });
+
+test('re-confirming an old Project Pass session does not restart its access window', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const createdMs = Math.floor((Date.now() - 30 * DAY) / 1000) * 1000;
+  const update = getCheckoutSubscriptionUpdate({
+    id: 'cs_test_old',
+    created: createdMs / 1000,
+    customer: 'cus_old',
+    customer_details: null,
+    customer_email: 'buyer@example.com',
+    metadata: { offer_type: 'large_flow_pass', access_days: '7' },
+    subscription: null,
+  } as any);
+
+  assert.equal(new Date(update.currentPeriodEnd!).getTime(), createdMs + 8 * DAY);
+  assert.ok(new Date(update.currentPeriodEnd!).getTime() < Date.now());
+});

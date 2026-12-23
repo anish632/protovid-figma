@@ -18,6 +18,7 @@ import {
   loadPendingCheckout,
   savePendingCheckout,
   clearPendingCheckout,
+  isOtherAccountsCheckout,
   loadBillingManagementCapability,
   saveBillingManagementCapability,
   clearBillingManagementCapability,
@@ -34,6 +35,7 @@ import {
   type PrototypeFrame,
 } from './sandbox/prototypeGraph';
 import { buildExportEventId } from './exportAnalytics';
+import { orderFramesForWalkthrough } from './uiModel';
 import { BACKEND_URL } from './config';
 import type { TrackedEventType } from '../backend/lib/analyticsEvents';
 
@@ -48,7 +50,11 @@ let currentSettings: ProtoVidExportSettings = {
 
 import { PLUGIN_VERSION } from './version';
 const SETUP_GUIDE_URL = `${BACKEND_URL}/guides/first-export`;
+// Must match `relaunchButtons` in manifest.json.
+const REEXPORT_COMMAND = 'reexport';
 let exportInProgress = false;
+let creatingExample = false;
+let awaitingFrames = false;
 let checkoutInProgress = false;
 let currentExportCharged = false;
 let currentExportCommitted = false;
@@ -296,15 +302,60 @@ loadAnonymousId();
 function getUnconnectedTopLevelFrames(): FrameNode[] {
   return figma.currentPage.children
     .filter((node): node is FrameNode => node.type === 'FRAME')
-    .filter(frame => !Array.isArray(frame.reactions) || frame.reactions.length === 0)
-    .sort((a, b) => (a.x - b.x) || (a.y - b.y));
+    .filter(frame => !Array.isArray(frame.reactions) || frame.reactions.length === 0);
 }
 
-// Wire the designer's existing frames left-to-right so a disconnected page can
+// Pages often hold drafts and components beside the real flow, so two or more
+// selected frames narrow the walkthrough to just those.
+function getConnectableFrames(): { frames: FrameNode[]; fromSelection: boolean } {
+  const all = getUnconnectedTopLevelFrames();
+  const selectedIds = new Set(figma.currentPage.selection.map(node => node.id));
+  const selected = all.filter(frame => selectedIds.has(frame.id));
+  const fromSelection = selected.length >= 2;
+  return { frames: orderFramesForWalkthrough(fromSelection ? selected : all), fromSelection };
+}
+
+function describeConnectableFrames(hasPrototype: boolean) {
+  awaitingFrames = !hasPrototype;
+  if (hasPrototype) return { unconnectedFrameCount: 0, connectSelection: false };
+  const { frames, fromSelection } = getConnectableFrames();
+  return { unconnectedFrameCount: frames.length, connectSelection: fromSelection };
+}
+
+figma.on('selectionchange', () => {
+  if (!awaitingFrames) return;
+  figma.ui.postMessage({ type: 'connectable-frames', data: describeConnectableFrames(false) });
+});
+
+// The scan only covers one page. The UI decides whether to rescan, so a
+// finished export is never replaced by a page switch.
+figma.on('currentpagechange', () => {
+  if (creatingExample) return;
+  figma.ui.postMessage({ type: 'page-changed' });
+});
+
+// Puts a "Re-export walkthrough" button in Figma's right-hand panel, on the page
+// and on the first frame of the exported path.
+async function addReexportButton(settings: ProtoVidExportSettings) {
+  try {
+    const startFrameId = settings.selectedPathFrameIds?.[0];
+    const startFrame = startFrameId ? await figma.getNodeByIdAsync(startFrameId) : null;
+    if (!startFrame || startFrame.type !== 'FRAME') return;
+    const relaunchData = { [REEXPORT_COMMAND]: `Last export: ${settings.resolution} ${settings.format.toUpperCase()}` };
+    startFrame.setRelaunchData(relaunchData);
+    let parent: BaseNode | null = startFrame.parent;
+    while (parent && parent.type !== 'PAGE') parent = parent.parent;
+    if (parent?.type === 'PAGE') parent.setRelaunchData(relaunchData);
+  } catch (_error) {
+    // View-only files reject the write. The export itself already succeeded.
+  }
+}
+
+// Wire the designer's existing frames in reading order so a disconnected page can
 // reach a first export without teaching Figma prototyping. Re-scans afterwards
 // so the normal connected-path flow takes over.
 async function handleConnectExistingFrames() {
-  const frames = getUnconnectedTopLevelFrames();
+  const { frames, fromSelection } = getConnectableFrames();
   if (frames.length < 2) {
     trackEvent('setup_autoconnect_skipped', { frameCount: frames.length });
     await handleScanPrototype();
@@ -319,7 +370,10 @@ async function handleConnectExistingFrames() {
   }
   figma.currentPage.selection = [frames[0]];
   figma.viewport.scrollAndZoomIntoView(frames);
-  trackEvent('setup_frames_autoconnected', { frameCount: frames.length });
+  // One undo step removes every connection.
+  figma.commitUndo();
+  figma.notify(`Connected ${frames.length} frames. Undo in Figma to remove the connections.`);
+  trackEvent('setup_frames_autoconnected', { frameCount: frames.length, from_selection: fromSelection });
   await handleScanPrototype();
 }
 
@@ -386,7 +440,12 @@ figma.ui.onmessage = async (msg: { type: string; data?: any }) => {
         break;
 
       case 'create-example-prototype':
-        await handleCreateExamplePrototype(msg.data?.slug, msg.data?.source);
+        creatingExample = true;
+        try {
+          await handleCreateExamplePrototype(msg.data?.slug, msg.data?.source);
+        } finally {
+          creatingExample = false;
+        }
         break;
 
       case 'connect-existing-frames':
@@ -502,7 +561,7 @@ async function handleSaveEmail(email: string, source = 'account') {
   if (previousEmail && previousEmail !== normalized) {
     await clearBillingManagementCapability();
   }
-  if (pendingCheckout && !pendingCheckoutMatchesAccount) {
+  if (pendingCheckout && isOtherAccountsCheckout(pendingCheckout, normalized)) {
     await clearPendingCheckout();
   }
 
@@ -537,7 +596,9 @@ async function handleInit() {
   if (!sessionAnalyticsTracked) {
     sessionAnalyticsTracked = true;
     await trackEvent('plugin_load');
-    await trackEvent('plugin_opened');
+    await trackEvent('plugin_opened', {
+      launch_source: figma.command === REEXPORT_COMMAND ? 'relaunch_button' : 'plugin_menu',
+    });
     await trackEvent('session_opened');
     await trackFirstOpenOnce();
   }
@@ -547,7 +608,10 @@ async function handleInit() {
   const pendingCheckoutMatchesSavedAccount = Boolean(
     savedEmail && pendingCheckout?.email.toLowerCase().trim() === savedEmail.toLowerCase().trim()
   );
-  if (pendingCheckout && savedEmail && !pendingCheckoutMatchesSavedAccount) {
+  const pendingCheckoutIsOtherAccounts = Boolean(
+    savedEmail && pendingCheckout && isOtherAccountsCheckout(pendingCheckout, savedEmail)
+  );
+  if (pendingCheckoutIsOtherAccounts) {
     await clearPendingCheckout();
   }
 
@@ -629,7 +693,7 @@ async function handleInit() {
     data: {
       hasPrototype,
       frameCount: detectedFrameCount,
-      unconnectedFrameCount: hasPrototype ? 0 : getUnconnectedTopLevelFrames().length,
+      ...describeConnectableFrames(hasPrototype),
       paths: pathCatalog.paths,
       pathSelectionRequired: pathCatalog.pathSelectionRequired,
       defaultPathId: pathCatalog.defaultPathId,
@@ -639,7 +703,7 @@ async function handleInit() {
       savedEmail,
       savedExportPreferences,
       projectId: getOpaqueProjectId(),
-      pendingCheckout: entitlement?.isPaid || (savedEmail && !pendingCheckoutMatchesSavedAccount) ? null : pendingCheckout,
+      pendingCheckout: entitlement?.isPaid || pendingCheckoutIsOtherAccounts ? null : pendingCheckout,
       entitlement,
       entitlementError,
       trialExpired: false,
@@ -708,7 +772,7 @@ async function handleScanPrototype() {
     data: {
       frames,
       flow,
-      unconnectedFrameCount: frames.length > 0 ? 0 : getUnconnectedTopLevelFrames().length,
+      ...describeConnectableFrames(frames.length > 0),
       paths: pathCatalog.paths,
       pathSelectionRequired: pathCatalog.pathSelectionRequired,
       defaultPathId: pathCatalog.defaultPathId,
@@ -960,13 +1024,12 @@ async function handleValidateLicense(licenseKey: string) {
     }
     const savedEmail = await loadEmail();
     const pendingCheckout = await loadPendingCheckout();
-    const pendingCheckoutMatchesSavedAccount = Boolean(
-      savedEmail && pendingCheckout?.email.toLowerCase().trim() === savedEmail.toLowerCase().trim()
-    );
-    if (pendingCheckout && !pendingCheckoutMatchesSavedAccount) {
-      await clearPendingCheckout();
-    } else if (pendingCheckoutMatchesSavedAccount) {
-      await exchangeCheckoutSessionForManagementToken(pendingCheckout?.sessionId, savedEmail || undefined);
+    if (pendingCheckout) {
+      // An email-less checkout belongs to this buyer: the UI got `licenseKey`
+      // from the confirmed Stripe session.
+      if (savedEmail && !isOtherAccountsCheckout(pendingCheckout, savedEmail)) {
+        await exchangeCheckoutSessionForManagementToken(pendingCheckout.sessionId, savedEmail);
+      }
       await clearPendingCheckout();
     }
   }
@@ -1296,6 +1359,7 @@ async function handleEncodingComplete(
   }
   if (typeof exportId === 'string' && exportId.length > 0) {
     await saveExportPreferences(exportId, currentSettings);
+    await addReexportButton(currentSettings);
   }
   figma.ui.postMessage({
     type: 'export-count-updated',

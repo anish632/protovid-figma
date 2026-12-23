@@ -1,6 +1,8 @@
-# Publication copy — ready for review, not published
+# Publication copy — archived draft; not for publication
 
-All links below target local pages that require deployment before distribution. Prices verified September 7; recheck on publication day. No testimonials or performance claims are used.
+Superseded by `growth/2026-12-distribution/figma-community-listing.txt`. The product now offers one-click left-to-right connection for unlinked top-level frames, and review-room retention varies by plan. Use the current listing draft and recheck the deployed product before publication.
+
+The copy below was prepared in September and contains stale setup guidance. Keep it as historical context only.
 
 ## Figma listing
 

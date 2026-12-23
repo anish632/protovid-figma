@@ -1,0 +1,54 @@
+PROTOVID — FIGMA COMMUNITY LISTING (draft for review; not published)
+Publish together with plugin 1.3.31: some lines describe features new in it.
+
+===== NAME (pick one) =====
+ProtoVid: Prototype to Video, MP4 & GIF        <- recommended
+ProtoVid - Product Demo Video                  <- current manifest name
+
+Why: people search for what they have (a prototype) and what they need (a
+video, MP4 or GIF). The current name contains none of those words.
+
+===== TAGLINE =====
+Export a Figma prototype to MP4, WebM or GIF. No screen recording.
+
+===== DESCRIPTION (paste from here) =====
+Export your Figma prototype to video: MP4, WebM or GIF, with no screen recording.
+
+ProtoVid follows your prototype's connections and turns the screens into a
+walkthrough video. No connections yet? It can link your frames for you.
+
+▶ HOW IT WORKS
+1. Open ProtoVid on the page with your prototype
+2. Check the route it found, or connect your frames in one click
+3. Export, watch the preview, and download
+
+★ WHAT YOU GET
+• Video that follows your real prototype route, including branching flows
+• One-click linking for unconnected frames: the whole page or just your selection
+• MP4, WebM or GIF, in 720p, 1080p or 4K
+• A preview of the finished video before you send it
+• A re-export button in Figma for when the design changes
+• An optional review link for MP4s: clients comment in the browser, no Figma account needed
+
+✓ USE IT FOR
+• Client handoffs and design approvals
+• Product demos and launch posts
+• Portfolio case studies
+
+💸 PRICING
+• Free: one 720p export a month, with a small ProtoVid watermark
+• Project Pass: $4 once for 7 days of unlimited 1080p and 4K exports, no watermark, no subscription
+• Studio: $5/month for unlimited 1080p and 4K exports, no watermark; cancel anytime
+
+🔒 PRIVACY
+Only the frames in the route you export are sent, and only when you export.
+===== END OF DESCRIPTION =====
+
+TAGS: prototype, video, export, mp4, gif, animation, presentation, demo, handoff, portfolio
+
+BEFORE PUBLISHING
+• Upload plugin 1.3.31 and deploy the backend first.
+• Check prices and the free limit against the live pricing page.
+• Update the first carousel image so it shows a prototype becoming a playing video.
+• Note the date, plus installs and likes from the Figma publisher dashboard, so
+  the change can be measured against about 65 new plugin users a week.

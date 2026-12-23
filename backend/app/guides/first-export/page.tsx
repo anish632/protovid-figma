@@ -4,7 +4,7 @@ import MarketingChrome from '../../_marketing/Chrome';
 
 export const metadata: Metadata = {
   title: 'Export your first Figma prototype to MP4 — ProtoVid guide',
-  description: 'Connect three Figma frames, export a free video proof, and prepare a client walkthrough, launch demo, or portfolio clip.',
+  description: 'Turn Figma frames into a video proof without screen recording. Check the export, then prepare a client walkthrough, launch demo, or portfolio clip.',
   alternates: { canonical: 'https://protovid.dasgroupllc.com/guides/first-export' },
 };
 
@@ -12,16 +12,16 @@ export default function FirstExportGuide() {
   return <MarketingChrome installSource="first_export_guide"><main className="doc-main example-guide"><div className="container doc-narrow">
     <p className="doc-eyebrow">First-export guide</p>
     <h1 className="doc-title">Your Figma prototype, ready for client delivery.</h1>
-    <p className="doc-lead">Start with three connected screens and make a free 720p video proof. You can check the result before paying for a final version.</p>
+    <p className="doc-lead">Choose frames from a Figma page and make a free 720p video proof. ProtoVid follows an existing prototype flow or can connect unlinked frames left to right for you. Check the result before paying for a final version.</p>
     <ol style={{ paddingLeft: 24 }}>
-      <li><strong>Connect the screens.</strong> Open a Figma design file with at least two frames on the same page. Select the starting frame, open the Prototype tab, and drag its connection handle to the next frame. Choose Navigate to. Repeat for the next screen.</li>
-      <li><strong>Open ProtoVid.</strong> Run the plugin on that page and click Refresh flow. Check the detected order. If your flow branches, choose the route you want to show.</li>
+      <li><strong>Choose a Figma page.</strong> Use a page with at least two top-level frames. If it already has prototype connections, ProtoVid follows the connected route. If the frames are unlinked, choose “Connect [number] frames”; ProtoVid links them left to right, row by row. To use only some frames, select them on the canvas first. You can adjust the order in Figma afterward.</li>
+      <li><strong>Check the flow.</strong> Open ProtoVid and review the detected order. If your prototype branches, ProtoVid picks a route that shows most of your screens; you can choose another.</li>
       <li><strong>Export a proof.</strong> Choose MP4 and 720p, then export and download the video. The free plan includes one watermarked export per month. Check transitions and text before sending it.</li>
       <li><strong>Finish the delivery.</strong> For a clean 1080p or 4K version, choose Project Pass ({LARGE_FLOW_PASS_DISPLAY}) after export. It unlocks seven days of unlimited exports without a subscription.</li>
     </ol>
     <aside style={{ border: '1px solid #67ae8b', borderRadius: 12, padding: 24, margin: '28px 0' }}>
-      <h2>No connected flow?</h2>
-      <p>Frames placed beside each other are not connected automatically. Add a Navigate to interaction in Figma, keep the destination on the same page, then refresh ProtoVid.</p>
+      <h2>Want to change the order?</h2>
+      <p>For a custom route, add Navigate to interactions in Figma and refresh ProtoVid. When you use automatic connection, frames are linked left to right, row by row, by position on the page. You can undo it in Figma.</p>
       <p>With no connected flow, choose the client booking example in ProtoVid. Open “Choose a different example” to pick SaaS task planning or a portfolio interaction. ProtoVid creates three editable connected screens on a new page; your original page stays intact.</p>
     </aside>
     <h2>Three walkthroughs to try</h2>

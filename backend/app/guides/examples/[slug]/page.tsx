@@ -81,13 +81,13 @@ export default async function ExamplePage({ params }: { params: Promise<{ slug: 
           <section className="example-build" aria-labelledby="build-heading">
             <div className="example-section-heading">
               <p className="doc-eyebrow">Build it in Figma</p>
-              <h2 id="build-heading">Create the screens and connections</h2>
+              <h2 id="build-heading">Create the screens and export</h2>
             </div>
             <ol className="example-instructions">
               <li><strong>Create the frames.</strong> Make three 1280 × 720 frames on the same page. Place them at x=0, 1400, and 2800 so the flow reads left to right.</li>
               <li><strong>Add the screen copy.</strong> Use the titles, details, and button labels above. Keep repeated information in the same place so the change is easy to see.</li>
-              <li><strong>Connect the route.</strong> In Figma’s Prototype tab, connect frame 1 to 2 and 2 to 3 with On click → Navigate to → Dissolve, 300 ms, Ease in and out. Set frame 1 as the starting point.</li>
-              <li><strong>Check the result.</strong> Open ProtoVid, refresh the flow, confirm the order, and export MP4 at 720p. Play the downloaded file through before sharing.</li>
+              <li><strong>Choose the route.</strong> Open ProtoVid on this page. It detects existing prototype connections. If the frames are unlinked, choose Connect frames to link them left to right; you can change the order in Figma afterward.</li>
+              <li><strong>Check the result.</strong> Confirm the order in ProtoVid, export MP4 at 720p, and play the downloaded file through before sharing.</li>
             </ol>
             <p className="example-allowance-note">The free plan includes one watermarked 720p export per month. Creating the frames does not use an export; exporting does.</p>
           </section>

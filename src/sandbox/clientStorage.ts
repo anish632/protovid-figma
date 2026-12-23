@@ -15,7 +15,9 @@ export interface SavedExportPreferences {
 }
 
 export interface PendingCheckout {
+  /** Empty when checkout was opened before we knew the buyer's email. */
   email: string;
+  /** Empty once the hosted checkout link has expired. */
   url: string;
   plan: 'monthly' | 'large_export';
   sessionId?: string;
@@ -129,22 +131,40 @@ export async function saveEmail(email: string) {
   }
 }
 
+// Stripe checkout links stop working after 24 hours. A buyer may have paid just
+// before closing the plugin, so the session stays confirmable for longer.
+const CHECKOUT_LINK_MS = 24 * 60 * 60 * 1000;
+const PENDING_CONFIRMATION_MS = 7 * CHECKOUT_LINK_MS;
+
+/** True when a saved checkout was started by a different, known account. */
+export function isOtherAccountsCheckout(checkout: PendingCheckout, email: string): boolean {
+  const checkoutEmail = checkout.email.toLowerCase().trim();
+  return Boolean(checkoutEmail) && checkoutEmail !== email.toLowerCase().trim();
+}
+
 export async function loadPendingCheckout(): Promise<PendingCheckout | null> {
   try {
     const value = await figma.clientStorage.getAsync('pendingCheckout');
     if (!value || typeof value !== 'object') return null;
     const checkout = value as PendingCheckout;
-    if (!checkout.email || !checkout.url || !checkout.createdAt) return null;
+    // Checkout opens without an email, so `email` is usually empty: the Stripe
+    // session is what identifies the purchase.
+    if (!checkout.url || !checkout.createdAt || (!checkout.email && !checkout.sessionId)) return null;
     if (checkout.checkoutConfigVersion !== CHECKOUT_SESSION_CONFIG_VERSION) {
       await figma.clientStorage.deleteAsync('pendingCheckout');
       return null;
     }
     const ageMs = Date.now() - new Date(checkout.createdAt).getTime();
-    if (!Number.isFinite(ageMs) || ageMs > 24 * 60 * 60 * 1000) {
+    const maxAgeMs = checkout.sessionId ? PENDING_CONFIRMATION_MS : CHECKOUT_LINK_MS;
+    if (!Number.isFinite(ageMs) || ageMs > maxAgeMs) {
       await figma.clientStorage.deleteAsync('pendingCheckout');
       return null;
     }
-    return checkout;
+    return {
+      ...checkout,
+      email: checkout.email || '',
+      url: ageMs > CHECKOUT_LINK_MS ? '' : checkout.url,
+    };
   } catch (_e) {
     return null;
   }
