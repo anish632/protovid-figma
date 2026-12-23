@@ -153,8 +153,8 @@ const H264_CODEC_CANDIDATES = [
   'avc1.42001f', // Older baseline variant already used by the app
   'avc1.640028', // High profile, up to 1080p
   'avc1.640033', // High profile level 5.1, needed for 4K
-  'avc1.4d4033', // Main and Baseline at 5.1 for encoders without High profile
-  'avc1.42e033',
+  'avc1.4d4033', // Main profile level 5.1, for encoders without High profile
+  'avc1.42e033', // Baseline profile level 5.1, the last resort
 ] as const;
 const WEBM_CODEC_CANDIDATES = [
   { configCodec: 'vp09.00.10.08', muxerCodec: 'V_VP9' },
