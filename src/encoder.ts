@@ -922,7 +922,7 @@ function writeGifSubBlocks(out: number[], bytes: number[]) {
   out.push(0);
 }
 
-function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
+export function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
   const clearCode = 1 << minCodeSize;
   const endCode = clearCode + 1;
   const output: number[] = [];
@@ -964,7 +964,8 @@ function encodeGifLzw(indices: Uint8Array, minCodeSize: number): number[] {
 
     if (nextCode < 4096) {
       dictionary.set(combo, nextCode++);
-      if (nextCode === (1 << codeSize) && codeSize < 12) codeSize++;
+      // Decoders add each entry one code later than this, so widen one entry late.
+      if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
     } else {
       writeCode(clearCode);
       resetDictionary();
