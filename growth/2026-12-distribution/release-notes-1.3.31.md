@@ -13,7 +13,7 @@
 - Picked 1080p or 4K on the free plan? You can still export free in 720p with one click.
 
 **After you export**
-- 4K MP4 exports now come out in 4K when Figma can encode the video on your computer. If it can't, you still get a 720p version without transitions.
+- 4K MP4 exports now come out in 4K when Figma can encode the video on your computer. If it can't, you still get a version at up to 720p, without transitions.
 - GIF exports now open correctly in browsers and image viewers.
 - Watch your video inside the plugin before you send it.
 - A "Re-export walkthrough" button appears in Figma's right-hand panel for next time.
