@@ -184,7 +184,7 @@ include customer identities or infer Figma installs/activations.
 
 ### ".env.production.local is missing", or a credential is rejected
 Pull the current production environment again:
-`cd backend && vercel env pull .env.production.local --environment=production`.
+`cd backend && npx vercel env pull .env.production.local --environment=production`.
 
 ### "Permission denied"
 Make sure the script has execute permissions:

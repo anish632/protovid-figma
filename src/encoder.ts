@@ -535,7 +535,11 @@ async function renderTimeline(
           const e = applyEasing(linearT, plan.easing);
           drawTransitionFrame(ctx, width, height, originalWidth, originalHeight, prevImg, curImg, plan, e);
 
-          if (plan.kind === 'smart-animate' && plan.smartAnimateLayers && plan.smartAnimateLayers.length > 0) {
+          // Layer positions are in each screen's own pixels, so they only line up
+          // when both screens fill the video at full size. Otherwise crossfade.
+          const layersAlign = [prev, cur].every(screen =>
+            Math.abs(screen.width - originalWidth) < 2 && Math.abs(screen.height - originalHeight) < 2);
+          if (layersAlign && plan.kind === 'smart-animate' && plan.smartAnimateLayers && plan.smartAnimateLayers.length > 0) {
             for (const layer of plan.smartAnimateLayers) {
               const sourceBmp = await getDecodedAsset(layer.source.imageData, bitmapCache);
               const destBmp = await getDecodedAsset(layer.destination.imageData, bitmapCache);

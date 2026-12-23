@@ -18,7 +18,7 @@ ProtoVid follows an existing connected prototype flow, or connects unlinked top-
 
 MAKE A WALKTHROUGH
 • Export connected Figma prototype paths to MP4, WebM, or GIF
-• Connect unlinked frames in one click: the whole page, or just the frames you select
+• No prototype connections on the page yet? Link your frames in one click: all of them, or just the ones you select
 • Choose 720p, 1080p, or 4K for MP4 and WebM; GIFs are up to 720 pixels
 • Preview the finished video before you send it
 • Re-export from Figma's right-hand panel when the design changes
