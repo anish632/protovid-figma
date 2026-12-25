@@ -1,11 +1,19 @@
 // ProtoVid - Client-side video encoder (runs in UI iframe context)
-// Primary: WebCodecs API (VideoEncoder) + mp4-muxer -> H.264 MP4 (no server needed)
-// Fallback: pure-JS MJPEG AVI, then backend FFmpeg transcode to MP4
+// MP4, in order:
+//   1. WebCodecs (VideoEncoder) + mp4-muxer, where the browser has it. Figma's
+//      plugin window does not: it is not a secure context.
+//   2. The bundled WebAssembly H.264 encoder (src/wasmH264.ts). This is what
+//      runs inside Figma, at the chosen resolution and with transitions.
+//   3. Pure-JS MJPEG AVI, transcoded to MP4 by the backend: up to 720p, no
+//      transitions. Only when both encoders above fail.
+// WebM needs WebCodecs, so it is only offered where VideoEncoder exists.
 
 import { fitWithin } from './frameFit';
 import { Muxer as MP4Muxer, ArrayBufferTarget as MP4ArrayBufferTarget, type MuxerOptions as MP4MuxerOptions } from 'mp4-muxer';
 import { Muxer as WebMMuxer, ArrayBufferTarget as WebMArrayBufferTarget, type MuxerOptions as WebMMuxerOptions } from 'webm-muxer';
 import { BACKEND_MAX_UPLOAD_BYTES, getPayloadPreflight } from './exportPreflight';
+import { readMp4VideoTrack, remuxWithFrameRepeats, splitFinalHold } from './mp4Remux';
+import { createWasmH264Session } from './wasmH264';
 import { PLUGIN_VERSION } from './version';
 import { BACKEND_URL } from './config';
 
@@ -624,13 +632,86 @@ async function getFirstFrameDimensions(frames: FrameInput[]): Promise<{ width: n
   return { width, height };
 }
 
-function createCanvas(width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+function createCanvas(
+  width: number,
+  height: number,
+  readsPixels = false,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', readsPixels ? { willReadFrequently: true } : undefined);
   if (!ctx) throw new Error('Failed to create canvas context');
   return { canvas, ctx };
+}
+
+/** WebM needs WebCodecs, which Figma's plugin window does not have. */
+export function isWebMExportAvailable(): boolean {
+  return typeof VideoEncoder !== 'undefined';
+}
+
+// ─── H.264 MP4 via the bundled WebAssembly encoder ───────────────────────────
+
+// Each distinct picture is encoded once: a two-second hold is one frame that
+// stays on screen for 60 frame periods, set when the MP4 is rewritten.
+async function encodeMP4Wasm(
+  frames: FrameInput[],
+  onProgress: ProgressCallback,
+  addWatermark: boolean,
+  options: EncodeOptions = {}
+): Promise<{ data: Uint8Array; width: number; height: number }> {
+  const firstDimensions = await getFirstFrameDimensions(frames);
+  const targetDimensions = fitDimensions(
+    firstDimensions.width,
+    firstDimensions.height,
+    options.maxWidth,
+    options.maxHeight
+  );
+  const { width, height } = padDimensions(targetDimensions.width, targetDimensions.height);
+  const session = await createWasmH264Session(width, height, FPS);
+  try {
+    const { canvas, ctx } = createCanvas(width, height, true);
+    const frameRepeats: number[] = [];
+    const emit = async (_cnv: HTMLCanvasElement, repeat: number) => {
+      session.addFrameRgba(ctx.getImageData(0, 0, width, height).data);
+      frameRepeats.push(repeat);
+      // Encoding blocks the main thread; let the progress bar paint.
+      await sleep(0);
+    };
+
+    await renderTimeline(
+      frames,
+      ctx,
+      canvas,
+      width,
+      height,
+      targetDimensions.width,
+      targetDimensions.height,
+      addWatermark,
+      onProgress,
+      emit,
+      options
+    );
+
+    // The canvas still holds the final screen: encode it once more so the
+    // last hold keeps its full length (see splitFinalHold).
+    if (splitFinalHold(frameRepeats)) {
+      session.addFrameRgba(ctx.getImageData(0, 0, width, height).data);
+    }
+
+    const track = readMp4VideoTrack(session.finish());
+    if (track.width !== width || track.height !== height) {
+      throw new Error(`WebAssembly encoder wrote ${track.width}x${track.height}, expected ${width}x${height}`);
+    }
+    return { data: remuxWithFrameRepeats(track, frameRepeats, FPS), width, height };
+  } finally {
+    session.dispose();
+  }
+}
+
+function describeEncoderError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/\s+/g, ' ').slice(0, 160);
 }
 
 async function encodeMP4WebCodecs(
@@ -1288,9 +1369,13 @@ async function buildFallbackUpload(
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
+/** Which encoder made the file. `server` is the 720p, no-transition route. */
+export type ExportEncoder = 'webcodecs' | 'wasm' | 'server' | 'gif';
+
 /**
  * Encode prototype frames to video.
- * Tries H.264 MP4 via WebCodecs first; falls back to backend MP4 transcode.
+ * MP4 tries WebCodecs, then the bundled WebAssembly encoder, then the backend
+ * transcode (see the top of this file).
  * Synthesized screen transition effects (fade/slide) are inserted between
  * frames based on each frame's captured prototype transition.
  * @param isPremium - when false, a watermark is burned into the video
@@ -1309,6 +1394,9 @@ export async function encodeVideo(
   width: number;
   height: number;
   deliveryProfile: 'requested' | 'fallback';
+  encoder: ExportEncoder;
+  /** Why the browser encoders were skipped, when the server made the file. */
+  encoderFallbackReason: string | null;
   fileSizeBytes: number;
   payloadBytes?: number | null;
   uploadDurationMs?: number | null;
@@ -1346,6 +1434,8 @@ export async function encodeVideo(
       width: gif.width,
       height: gif.height,
       deliveryProfile: effectiveOptions.maxWidth || effectiveOptions.maxHeight ? 'fallback' : 'requested',
+      encoder: 'gif',
+      encoderFallbackReason: null,
       fileSizeBytes: blob.size,
       payloadBytes: null,
       uploadDurationMs: null,
@@ -1354,7 +1444,7 @@ export async function encodeVideo(
   }
 
   if (settings.format === 'webm') {
-    if (typeof VideoEncoder === 'undefined') {
+    if (!isWebMExportAvailable()) {
       throw new Error('WebM export requires WebCodecs support in this browser');
     }
     const webm = await encodeWebMWebCodecs(frames, onProgress, addWatermark, effectiveOptions);
@@ -1366,6 +1456,8 @@ export async function encodeVideo(
       width: webm.width,
       height: webm.height,
       deliveryProfile: effectiveOptions.maxWidth || effectiveOptions.maxHeight ? 'fallback' : 'requested',
+      encoder: 'webcodecs',
+      encoderFallbackReason: null,
       fileSizeBytes: blob.size,
       payloadBytes: null,
       uploadDurationMs: null,
@@ -1373,34 +1465,51 @@ export async function encodeVideo(
     };
   }
 
-  // 1. Try WebCodecs H.264 MP4 first (best compatibility)
-  if (!effectiveOptions.forceBackend && typeof VideoEncoder !== 'undefined') {
-    try {
-      const mp4 = await encodeMP4WebCodecs(frames, onProgress, addWatermark, effectiveOptions);
-      const blob = new Blob([mp4.data as unknown as BlobPart], { type: 'video/mp4' });
-      onProgress(100);
-      return {
-        url: URL.createObjectURL(blob),
-        filename: `protovid-export-${stamp}.mp4`,
-        width: mp4.width,
-        height: mp4.height,
-      deliveryProfile: effectiveOptions.maxWidth || effectiveOptions.maxHeight ? 'fallback' : 'requested',
+  const browserMp4 = (mp4: { data: Uint8Array; width: number; height: number }, encoder: ExportEncoder) => {
+    const blob = new Blob([mp4.data as unknown as BlobPart], { type: 'video/mp4' });
+    onProgress(100);
+    return {
+      url: URL.createObjectURL(blob),
+      filename: `protovid-export-${stamp}.mp4`,
+      width: mp4.width,
+      height: mp4.height,
+      deliveryProfile: (effectiveOptions.maxWidth || effectiveOptions.maxHeight ? 'fallback' : 'requested') as 'requested' | 'fallback',
+      encoder,
+      encoderFallbackReason: null,
       fileSizeBytes: blob.size,
-        payloadBytes: null,
-        uploadDurationMs: null,
-        transcodeDurationMs: null,
-      };
-    } catch (_e) {
-      // H.264 unavailable — fall back to backend transcode.
+      payloadBytes: null,
+      uploadDurationMs: null,
+      transcodeDurationMs: null,
+    };
+  };
+
+  const skipped: string[] = [];
+  if (effectiveOptions.forceBackend) {
+    skipped.push('forced');
+  } else {
+    // 1. WebCodecs, where the browser has it (not inside Figma).
+    if (typeof VideoEncoder !== 'undefined') {
+      try {
+        return browserMp4(await encodeMP4WebCodecs(frames, onProgress, addWatermark, effectiveOptions), 'webcodecs');
+      } catch (error) {
+        skipped.push(`webcodecs: ${describeEncoderError(error)}`);
+      }
+    } else {
+      skipped.push('webcodecs: unavailable');
+    }
+
+    // 2. The bundled WebAssembly encoder: full resolution, with transitions.
+    try {
+      return browserMp4(await encodeMP4Wasm(frames, onProgress, addWatermark, effectiveOptions), 'wasm');
+    } catch (error) {
+      skipped.push(`wasm: ${describeEncoderError(error)}`);
     }
   }
 
-  // 2. Fallback: MJPEG AVI -> backend FFmpeg -> H.264 MP4.
+  // 3. Last resort: MJPEG AVI -> backend FFmpeg -> H.264 MP4.
   // The backend has a hard upload cap, so the fallback is always encoded lean:
-  // no transitions, 720p-capped, low frame rate. This is what the majority of
-  // failing exports funnel into (users whose browser lacks H.264 WebCodecs),
-  // so keeping the AVI small is the difference between success and a rejected
-  // upload — the output is a static slideshow either way.
+  // no transitions, 720p-capped, low frame rate. Until 1.3.32 this was the
+  // route for almost every MP4 made inside Figma.
   const fallback = await buildFallbackUpload(
     frames,
     onProgress,
@@ -1427,6 +1536,8 @@ export async function encodeVideo(
     width: fallback.width,
     height: fallback.height,
     deliveryProfile: 'fallback',
+    encoder: 'server',
+    encoderFallbackReason: skipped.join('; ').slice(0, 240),
     fileSizeBytes: blob.size,
     payloadBytes: fallback.data.byteLength,
     uploadDurationMs: transcode.uploadDurationMs,

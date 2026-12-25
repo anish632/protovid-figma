@@ -277,3 +277,23 @@ Breaks in comparability with 1.3.30 and earlier:
 
 - **`payment_poll_timeout`** now means 10 minutes, not 60 seconds. A session whose access has ended stops the check without this event. The timeout version of the "What stopped checkout?" prompt moves with it.
 - **`prototype_path_auto_selected`** now picks the route with the most screens among routes of up to 12 frames, and falls back to the shortest route when none qualifies. If the page has connected Figma flow starting points, only routes from those are considered. Before, it always picked the shortest. Expect a higher `frameCount` on exports from branching prototypes.
+
+## Encoder recorded on exports, release 1.3.32
+
+Before 1.3.32, almost every MP4 made inside Figma went to the server route:
+Figma's plugin window has no WebCodecs, so the browser encoder never ran. The
+server route is capped at 720p and has no transitions, so paid 1080p and 4K
+exports came out at 720p or smaller. 1.3.32 adds a bundled WebAssembly H.264
+encoder that runs in the plugin window. New metadata on `export_completed`:
+
+| Field | Meaning |
+| --- | --- |
+| `encoder` | `webcodecs` (browser encoder), `wasm` (bundled encoder, the usual one in Figma), `server` (720p, no transitions) or `gif` |
+| `encoder_fallback_reason` | Only when `encoder` is `server`: why each browser encoder was skipped, such as `webcodecs: unavailable; wasm: <error>`, or `forced` for the safe retry |
+
+Breaks in comparability with 1.3.31 and earlier:
+
+- **`delivery_profile: fallback` drops sharply.** It now means the server route or a reduced-size retry, which should be rare; before, it was most exports made in Figma.
+- **`output_width` and `output_height` rise** to the selected resolution for HD and 4K exports, and **`payload_bytes`, `upload_duration_ms` and `transcode_duration_ms` are null** for exports that never reached the server.
+- **WebM exports should all but stop.** The format is hidden when the window has no WebCodecs, and a saved WebM choice opens as MP4, so the near-total WebM failure rate in 1.3.31 and earlier ends.
+

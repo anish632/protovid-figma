@@ -1293,6 +1293,8 @@ async function handleEncodingComplete(
     outputWidth?: number;
     outputHeight?: number;
     deliveryProfile?: 'requested' | 'fallback';
+    encoder?: string;
+    encoderFallbackReason?: string | null;
     frameCount?: number;
     payloadBytes?: number | null;
     uploadDurationMs?: number | null;
@@ -1335,6 +1337,8 @@ async function handleEncodingComplete(
     output_width: output.outputWidth ?? null,
     output_height: output.outputHeight ?? null,
     delivery_profile: output.deliveryProfile ?? null,
+    encoder: typeof output.encoder === 'string' ? output.encoder.slice(0, 16) : null,
+    encoder_fallback_reason: typeof output.encoderFallbackReason === 'string' ? output.encoderFallbackReason.slice(0, 240) : null,
     payload_bytes: output.payloadBytes ?? null,
     upload_duration_ms: output.uploadDurationMs ?? null,
     transcode_duration_ms: output.transcodeDurationMs ?? null,

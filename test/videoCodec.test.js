@@ -6,6 +6,9 @@ const esbuild = require('esbuild');
 const { outputFiles } = esbuild.buildSync({
   entryPoints: [path.join(__dirname, '../src/encoder.ts')],
   bundle: true, write: false, format: 'cjs', platform: 'node',
+  // The packed H.264 encoder comes from an esbuild plugin (buildSync can't run
+  // plugins) and is only loaded by WebAssembly MP4 exports, not tested here.
+  external: ['protovid:h264-encoder'],
 });
 
 // Limits from the H.264 specification, table A-1, in 16x16 macroblocks.

@@ -1,6 +1,7 @@
 const esbuild = require('esbuild');
 const fs = require('fs');
 const path = require('path');
+const h264WasmPlugin = require('./scripts/h264WasmPlugin.cjs');
 
 const isWatch = process.argv.includes('--watch');
 
@@ -33,6 +34,20 @@ const buildUI = () => {
     tsconfig: 'tsconfig.json',
     jsxFactory: 'h',
     jsxFragment: 'Fragment',
+    plugins: [h264WasmPlugin],
+    logLevel: 'info',
+  });
+};
+
+// Node build of the MP4 rewriter, for test/mp4Remux.test.js.
+const buildMp4Remux = () => {
+  return esbuild.build({
+    entryPoints: ['src/mp4Remux.ts'],
+    bundle: true,
+    outfile: 'dist/mp4Remux.js',
+    target: 'es2020',
+    platform: 'node',
+    tsconfig: 'tsconfig.json',
     logLevel: 'info',
   });
 };
@@ -96,6 +111,14 @@ const copyUI = () => {
     .split('__PROTOVID_ICON__')
     .join(iconDataUrl);
   fs.writeFileSync('dist/ui.html', injected);
+  // Chrome will not load a data: frame bigger than 2 MB, and Figma's plugin
+  // window may be one. As base64, ui.html grows by a third, so keep it under
+  // 1.4 MB (1.3.31 was 0.55 MB; the bundled H.264 encoder adds about 0.5 MB).
+  const limit = 1.4 * 1024 * 1024;
+  const size = Buffer.byteLength(injected);
+  if (size > limit) {
+    throw new Error(`dist/ui.html is ${(size / 1048576).toFixed(2)} MB; keep it under 1.4 MB or Figma may not open the plugin window`);
+  }
 };
 
 const build = async () => {
@@ -106,6 +129,7 @@ const build = async () => {
     await buildUIModel();
     await buildExportPreflight();
     await buildExportAnalytics();
+    await buildMp4Remux();
     copyUI();
     console.log('✅ Build complete');
   } catch (error) {
