@@ -22,7 +22,31 @@ test('returns an empty list for an empty account', async () => {
   assert.deepEqual(await listAllStripe(fakeList(0)), []);
 });
 
-test('no route or library asks autoPagingToArray for more than Stripe allows', () => {
+// Every autoPagingToArray call must pass a literal limit of at most 10,000.
+// A constant, an expression or a missing limit can't be checked here, so it
+// counts as a failure: use listAllStripe or forEachStripe instead.
+function oversizedPagingCalls(source: string): string[] {
+  const offenders: string[] = [];
+  for (const match of source.matchAll(/autoPagingToArray\s*\(/g)) {
+    const rest = source.slice(match.index! + match[0].length, match.index! + match[0].length + 80);
+    const literal = rest.match(/^\s*\{\s*limit\s*:\s*([\d_]+)\s*,?\s*\}\s*\)/);
+    const limit = literal ? Number(literal[1].replace(/_/g, '')) : NaN;
+    if (!(limit <= 10_000)) offenders.push(rest.split('\n')[0].trim() || '(no limit)');
+  }
+  return offenders;
+}
+
+test('the paging check flags constants, expressions and missing limits', () => {
+  assert.deepEqual(oversizedPagingCalls('list.autoPagingToArray({ limit: 10_000 })'), []);
+  assert.deepEqual(oversizedPagingCalls('list.autoPagingToArray({ limit: 500, })'), []);
+  assert.equal(oversizedPagingCalls('list.autoPagingToArray({ limit: 100_000 })').length, 1);
+  assert.equal(oversizedPagingCalls('list.autoPagingToArray({ limit: MAX_ITEMS })').length, 1);
+  assert.equal(oversizedPagingCalls('list.autoPagingToArray({ limit: 10_000 * 10 })').length, 1);
+  assert.equal(oversizedPagingCalls('list.autoPagingToArray(options)').length, 1);
+  assert.equal(oversizedPagingCalls('list.autoPagingToArray()').length, 1);
+});
+
+test('no route, library or script asks autoPagingToArray for more than Stripe allows', () => {
   const root = path.resolve(__dirname, '..');
   const offenders: string[] = [];
   const walk = (dir: string) => {
@@ -30,9 +54,9 @@ test('no route or library asks autoPagingToArray for more than Stripe allows', (
       if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) {
-        for (const match of fs.readFileSync(full, 'utf8').matchAll(/autoPagingToArray\(\{\s*limit:\s*([\d_]+)/g)) {
-          if (Number(match[1].replace(/_/g, '')) > 10_000) offenders.push(`${path.relative(root, full)}: ${match[1]}`);
+      else if (/\.(ts|tsx|mjs|js)$/.test(entry.name) && !full.endsWith('stripeList.test.ts')) {
+        for (const call of oversizedPagingCalls(fs.readFileSync(full, 'utf8'))) {
+          offenders.push(`${path.relative(root, full)}: ${call}`);
         }
       }
     }

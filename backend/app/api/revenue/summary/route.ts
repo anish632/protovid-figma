@@ -7,8 +7,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { neon } from '@neondatabase/serverless';
-import { getRefundedAmountCents, summarizeChargeRevenue, subscriptionMonthlyRevenueCents } from '@/lib/revenue';
-import { listAllStripe } from '@/lib/stripeList';
+import { getRefundedAmountCents, summarizeChargeRevenue, subscriptionMonthlyRevenueCents, type ChargeRevenueInput } from '@/lib/revenue';
+import { forEachStripe, listAllStripe } from '@/lib/stripeList';
 
 function getDB() {
   if (!process.env.NEON_DATABASE_URL) {
@@ -46,21 +46,36 @@ export async function GET(request: NextRequest) {
     const sql = getDB();
 
     // Fetch data in parallel
+    // Charges and invoices are summarized page by page instead of kept whole:
+    // the response needs only totals, counts and the 20 newest paid charges.
+    // Stripe lists newest first.
+    const chargeTotals: ChargeRevenueInput[] = [];
+    const recentPaidCharges: Stripe.Charge[] = [];
+    let totalCharges = 0;
+    let totalInvoices = 0;
+    let paidInvoices = 0;
+
     const [
       customers,
       subscriptions,
-      charges,
-      invoices,
+      ,
+      ,
       dbSubs,
       dbEvents,
       recentEvents
     ] = await Promise.all([
       listAllStripe(stripe.customers.list({ limit: 100 })),
       listAllStripe(stripe.subscriptions.list({ status: 'all', limit: 100 })),
-      // Revenue is an all-time metric. Auto-pagination prevents the 101st
-      // charge from silently disappearing from the calculation.
-      listAllStripe(stripe.charges.list({ limit: 100 })),
-      listAllStripe(stripe.invoices.list({ limit: 100 })),
+      // Revenue is an all-time metric, so every charge is counted.
+      forEachStripe(stripe.charges.list({ limit: 100 }), charge => {
+        totalCharges++;
+        chargeTotals.push({ paid: charge.paid, amount: charge.amount, amount_refunded: charge.amount_refunded, refunded: charge.refunded });
+        if (charge.paid && recentPaidCharges.length < 20) recentPaidCharges.push(charge);
+      }),
+      forEachStripe(stripe.invoices.list({ limit: 100 }), invoice => {
+        totalInvoices++;
+        if (invoice.status === 'paid') paidInvoices++;
+      }),
       sql`SELECT COUNT(*) as count FROM protovid_subscriptions`,
       sql`SELECT COUNT(*) as count FROM protovid_events WHERE event_type = 'payment_confirmed'`,
       sql`
@@ -80,11 +95,7 @@ export async function GET(request: NextRequest) {
     // A refunded Stripe charge still has its original `amount`. Start from
     // every paid charge and subtract `amount_refunded` exactly once; filtering
     // refunded charges out before subtracting them double-counts the refund.
-    const revenue = summarizeChargeRevenue(charges);
-    const paidCharges = charges.filter(charge => charge.paid);
-    const refundedCharges = paidCharges.filter(
-      charge => getRefundedAmountCents(charge) > 0
-    );
+    const revenue = summarizeChargeRevenue(chargeTotals);
 
     // Database metrics
     const dbSubCount = parseInt(dbSubs[0]?.count || '0');
@@ -129,11 +140,11 @@ export async function GET(request: NextRequest) {
         refundedCharges: revenue.refundedChargeCount,
         fullyRefundedCharges: revenue.fullyRefundedChargeCount,
         partiallyRefundedCharges: revenue.partiallyRefundedChargeCount,
-        totalCharges: charges.length,
+        totalCharges,
         
         // Invoices
-        totalInvoices: invoices.length,
-        paidInvoices: invoices.filter(i => i.status === 'paid').length,
+        totalInvoices,
+        paidInvoices,
       },
       customers: customers.map(c => ({
         id: c.id,
@@ -150,7 +161,7 @@ export async function GET(request: NextRequest) {
         price: s.items.data[0]?.price?.unit_amount ? s.items.data[0].price.unit_amount / 100 : null,
         currency: s.items.data[0]?.price?.currency || 'usd',
       })),
-      recentPayments: paidCharges.slice(0, 20).map(c => {
+      recentPayments: recentPaidCharges.map(c => {
         const refundedAmountCents = getRefundedAmountCents(c);
         return {
           id: c.id,
