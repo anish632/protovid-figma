@@ -650,6 +650,20 @@ export function isWebMExportAvailable(): boolean {
   return typeof VideoEncoder !== 'undefined';
 }
 
+let webMSupportProbe: Promise<boolean> | null = null;
+
+/**
+ * Whether this window can really encode WebM: WebCodecs can exist without a
+ * VP9 or VP8 encoder. Checked once and cached.
+ */
+export function probeWebMExportSupport(): Promise<boolean> {
+  if (!isWebMExportAvailable()) return Promise.resolve(false);
+  if (!webMSupportProbe) {
+    webMSupportProbe = pickSupportedWebMConfig(1280, 720).then(() => true, () => false);
+  }
+  return webMSupportProbe;
+}
+
 // ─── H.264 MP4 via the bundled WebAssembly encoder ───────────────────────────
 
 // Each distinct picture is encoded once: a two-second hold is one frame that
@@ -752,66 +766,72 @@ async function encodeMP4WebCodecs(
     error: (e) => { encodeError = e; },
   });
 
-  encoder.configure(supportedConfig);
+  // Close the encoder on every path: after a failure, the MP4 export
+  // falls back to the WebAssembly encoder, which needs the memory.
+  try {
+    encoder.configure(supportedConfig);
 
-  const { canvas, ctx } = createCanvas(width, height);
+    const { canvas, ctx } = createCanvas(width, height);
 
-  let frameIndex = 0;
-  const usPerFrame = 1_000_000 / FPS;
-  // A keyframe roughly every 2s keeps the MP4 seekable.
-  const keyframeInterval = FPS * 2;
+    let frameIndex = 0;
+    const usPerFrame = 1_000_000 / FPS;
+    // A keyframe roughly every 2s keeps the MP4 seekable.
+    const keyframeInterval = FPS * 2;
 
-  const emit = async (cnv: HTMLCanvasElement, repeat: number) => {
-    if (encodeError) throw encodeError;
-
-    // Backpressure: let the encoder drain before queuing more frames so long
-    // flows don't build an unbounded VideoFrame backlog and run out of memory.
-    while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
-      await sleep(4);
+    const emit = async (cnv: HTMLCanvasElement, repeat: number) => {
       if (encodeError) throw encodeError;
-    }
 
-    let snapshot: ImageBitmap | HTMLCanvasElement;
-    try {
-      snapshot = await createImageBitmap(cnv);
-    } catch (_e) {
-      snapshot = cnv;
-    }
+      // Backpressure: let the encoder drain before queuing more frames so long
+      // flows don't build an unbounded VideoFrame backlog and run out of memory.
+      while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
+        await sleep(4);
+        if (encodeError) throw encodeError;
+      }
 
-    for (let r = 0; r < repeat; r++) {
-      const videoFrame = new VideoFrame(snapshot, {
-        timestamp: Math.round(frameIndex * usPerFrame),
-        duration: Math.round(usPerFrame),
-      });
-      encoder.encode(videoFrame, { keyFrame: frameIndex % keyframeInterval === 0 });
-      videoFrame.close();
-      frameIndex++;
-    }
+      let snapshot: ImageBitmap | HTMLCanvasElement;
+      try {
+        snapshot = await createImageBitmap(cnv);
+      } catch (_e) {
+        snapshot = cnv;
+      }
 
-    if (snapshot !== cnv && typeof (snapshot as ImageBitmap).close === 'function') {
-      (snapshot as ImageBitmap).close();
-    }
-  };
+      for (let r = 0; r < repeat; r++) {
+        const videoFrame = new VideoFrame(snapshot, {
+          timestamp: Math.round(frameIndex * usPerFrame),
+          duration: Math.round(usPerFrame),
+        });
+        encoder.encode(videoFrame, { keyFrame: frameIndex % keyframeInterval === 0 });
+        videoFrame.close();
+        frameIndex++;
+      }
 
-  await renderTimeline(
-    frames,
-    ctx,
-    canvas,
-    width,
-    height,
-    targetDimensions.width,
-    targetDimensions.height,
-    addWatermark,
-    onProgress,
-    emit,
-    options
-  );
+      if (snapshot !== cnv && typeof (snapshot as ImageBitmap).close === 'function') {
+        (snapshot as ImageBitmap).close();
+      }
+    };
 
-  await encoder.flush();
-  if (encodeError) throw encodeError;
-  muxer.finalize();
+    await renderTimeline(
+      frames,
+      ctx,
+      canvas,
+      width,
+      height,
+      targetDimensions.width,
+      targetDimensions.height,
+      addWatermark,
+      onProgress,
+      emit,
+      options
+    );
 
-  return { data: new Uint8Array(target.buffer), width, height };
+    await encoder.flush();
+    if (encodeError) throw encodeError;
+    muxer.finalize();
+
+    return { data: new Uint8Array(target.buffer), width, height };
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
 }
 
 async function encodeWebMWebCodecs(
@@ -844,61 +864,67 @@ async function encodeWebMWebCodecs(
     error: (e) => { encodeError = e; },
   });
 
-  encoder.configure(supported.config);
+  // Close the encoder on every path: after a failure, the MP4 export
+  // falls back to the WebAssembly encoder, which needs the memory.
+  try {
+    encoder.configure(supported.config);
 
-  const { canvas, ctx } = createCanvas(width, height);
-  let frameIndex = 0;
-  const usPerFrame = 1_000_000 / FPS;
-  const keyframeInterval = FPS * 2;
+    const { canvas, ctx } = createCanvas(width, height);
+    let frameIndex = 0;
+    const usPerFrame = 1_000_000 / FPS;
+    const keyframeInterval = FPS * 2;
 
-  const emit = async (cnv: HTMLCanvasElement, repeat: number) => {
-    if (encodeError) throw encodeError;
-    while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
-      await sleep(4);
+    const emit = async (cnv: HTMLCanvasElement, repeat: number) => {
       if (encodeError) throw encodeError;
-    }
+      while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
+        await sleep(4);
+        if (encodeError) throw encodeError;
+      }
 
-    let snapshot: ImageBitmap | HTMLCanvasElement;
-    try {
-      snapshot = await createImageBitmap(cnv);
-    } catch (_e) {
-      snapshot = cnv;
-    }
+      let snapshot: ImageBitmap | HTMLCanvasElement;
+      try {
+        snapshot = await createImageBitmap(cnv);
+      } catch (_e) {
+        snapshot = cnv;
+      }
 
-    for (let r = 0; r < repeat; r++) {
-      const videoFrame = new VideoFrame(snapshot, {
-        timestamp: Math.round(frameIndex * usPerFrame),
-        duration: Math.round(usPerFrame),
-      });
-      encoder.encode(videoFrame, { keyFrame: frameIndex % keyframeInterval === 0 });
-      videoFrame.close();
-      frameIndex++;
-    }
+      for (let r = 0; r < repeat; r++) {
+        const videoFrame = new VideoFrame(snapshot, {
+          timestamp: Math.round(frameIndex * usPerFrame),
+          duration: Math.round(usPerFrame),
+        });
+        encoder.encode(videoFrame, { keyFrame: frameIndex % keyframeInterval === 0 });
+        videoFrame.close();
+        frameIndex++;
+      }
 
-    if (snapshot !== cnv && typeof (snapshot as ImageBitmap).close === 'function') {
-      (snapshot as ImageBitmap).close();
-    }
-  };
+      if (snapshot !== cnv && typeof (snapshot as ImageBitmap).close === 'function') {
+        (snapshot as ImageBitmap).close();
+      }
+    };
 
-  await renderTimeline(
-    frames,
-    ctx,
-    canvas,
-    width,
-    height,
-    targetDimensions.width,
-    targetDimensions.height,
-    addWatermark,
-    onProgress,
-    emit,
-    options
-  );
+    await renderTimeline(
+      frames,
+      ctx,
+      canvas,
+      width,
+      height,
+      targetDimensions.width,
+      targetDimensions.height,
+      addWatermark,
+      onProgress,
+      emit,
+      options
+    );
 
-  await encoder.flush();
-  if (encodeError) throw encodeError;
-  muxer.finalize();
+    await encoder.flush();
+    if (encodeError) throw encodeError;
+    muxer.finalize();
 
-  return { data: new Uint8Array(target.buffer), width, height };
+    return { data: new Uint8Array(target.buffer), width, height };
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
 }
 
 // ─── Fallback path: MJPEG AVI (pure JS, no browser APIs needed) ──────────────

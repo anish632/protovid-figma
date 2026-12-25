@@ -1,7 +1,7 @@
 // ProtoVid - Plugin UI (runs in iframe)
 import { h, render } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { encodeVideo, isWebMExportAvailable, type EncodeTelemetryEvent } from './encoder';
+import { encodeVideo, isWebMExportAvailable, probeWebMExportSupport, type EncodeTelemetryEvent } from './encoder';
 import { encodeShareHeaderValue } from './shareHeaderValue';
 import {
   isValidAccountEmail,
@@ -86,7 +86,8 @@ import { useCheckoutFlow } from './ui/useCheckoutFlow';
 
 const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
 // Figma's plugin window has no WebCodecs, so WebM cannot be made there.
-const webmAvailable = isWebMExportAvailable();
+// Refined once the VP9/VP8 check in App finishes.
+let webmAvailable = isWebMExportAvailable();
 
 function App() {
   const [state, setState] = useState<AppState>({
@@ -153,6 +154,20 @@ function App() {
     flowAnalysis: null,
     savedExport: null,
   });
+  const [webmSupported, setWebmSupported] = useState(webmAvailable);
+  useEffect(() => {
+    // WebCodecs can exist without a VP9 or VP8 encoder: hide WebM then too,
+    // and move a WebM choice to MP4.
+    void probeWebMExportSupport().then(supported => {
+      webmAvailable = supported;
+      setWebmSupported(supported);
+      if (!supported) {
+        setState(prev => prev.settings.format === 'webm'
+          ? { ...prev, settings: { ...prev.settings, format: 'mp4' } }
+          : prev);
+      }
+    });
+  }, []);
 
   // Email is collected just-in-time at checkout (not before the first export).
   const [needEmail, setNeedEmail] = useState(false);
@@ -2319,7 +2334,7 @@ function App() {
                 <FormatSelector
                   value={state.settings.format}
                   onChange={handleFormatChange}
-                  webmAvailable={webmAvailable}
+                  webmAvailable={webmSupported}
                 />
                 <ExportSummary summary={summaryCopy} />
                 <TrustRow />

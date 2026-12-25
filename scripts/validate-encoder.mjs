@@ -26,7 +26,7 @@ const esbuild = require('esbuild');
 const h264WasmPlugin = require('./h264WasmPlugin.cjs');
 const TIMEOUT_MS = 90_000;
 
-if (process.env.SKIP_ENCODER_VALIDATION === '1' || process.env.SKIP_UI_VALIDATION === '1') {
+if (process.env.SKIP_ENCODER_VALIDATION === '1') {
   console.log('Encoder validation skipped.');
   process.exit(0);
 }
@@ -204,67 +204,72 @@ const HOME = [20, 60, 200];
 const CHECKOUT = [230, 120, 20];
 const MIDPOINT = HOME.map((value, i) => (value + CHECKOUT[i]) / 2);
 
-const timer = setTimeout(() => {
-  console.error(`Encoder validation timed out after ${TIMEOUT_MS / 1000}s.`);
-  chrome.kill(); server.close(); process.exit(1);
-}, TIMEOUT_MS);
+// A timeout rejects into the same catch and finally as any other failure,
+// so Chrome is stopped and the temporary profile removed either way.
+let timer;
+const timedOut = new Promise((_resolve, reject) => {
+  timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS / 1000}s`)), TIMEOUT_MS);
+});
 
 let exitCode = 1;
 try {
-  const port = await devToolsPort();
-  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`${origin}/host.html`)}`, { method: 'PUT' })).json();
-  const cdp = new Cdp(target.webSocketDebuggerUrl);
-  await cdp.connect();
-  await cdp.send('Runtime.enable');
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await Promise.race([timedOut, (async () => {
+    const port = await devToolsPort();
+    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`${origin}/host.html`)}`, { method: 'PUT' })).json();
+    const cdp = new Cdp(target.webSocketDebuggerUrl);
+    await cdp.connect();
+    await cdp.send('Runtime.enable');
+    await new Promise(resolve => setTimeout(resolve, 300));
 
-  for (const [label, width, height] of [['1080p', 1920, 1080], ['4K', 3840, 2160]]) {
-    const html = framePage(origin, width, height);
-    const report = await cdp.evaluate(`new Promise(resolve => {
-      window.addEventListener('message', function onMessage(event) {
-        if (!event.data || !event.data.protovidEncoderReport) return;
-        window.removeEventListener('message', onMessage);
-        document.querySelectorAll('iframe').forEach(frame => frame.remove());
-        resolve(event.data.protovidEncoderReport);
-      });
-      const frame = document.createElement('iframe');
-      frame.src = 'data:text/html;base64,' + ${JSON.stringify(Buffer.from(html).toString('base64'))};
-      document.body.appendChild(frame);
-    })`);
+    for (const [label, width, height] of [['1080p', 1920, 1080], ['4K', 3840, 2160]]) {
+      const html = framePage(origin, width, height);
+      const report = await cdp.evaluate(`new Promise(resolve => {
+        window.addEventListener('message', function onMessage(event) {
+          if (!event.data || !event.data.protovidEncoderReport) return;
+          window.removeEventListener('message', onMessage);
+          document.querySelectorAll('iframe').forEach(frame => frame.remove());
+          resolve(event.data.protovidEncoderReport);
+        });
+        const frame = document.createElement('iframe');
+        frame.src = 'data:text/html;base64,' + ${JSON.stringify(Buffer.from(html).toString('base64'))};
+        document.body.appendChild(frame);
+      })`);
 
-    if (report.error) {
-      failures.push(`${label}: export threw: ${report.error}`);
-      continue;
+      if (report.error) {
+        failures.push(`${label}: export threw: ${report.error}`);
+        continue;
+      }
+      check(!report.blockedRequests, `${label}: tried to reach ${report.blockedRequests}`);
+      check(report.isSecureContext === false, `${label}: the test frame was a secure context, so it does not match Figma`);
+      check(report.webmAvailable === false, `${label}: WebM was offered without WebCodecs`);
+      check(report.encoder === 'wasm', `${label}: encoder was ${report.encoder} (${report.encoderFallbackReason || 'no reason'}), expected wasm`);
+      check(report.deliveryProfile === 'requested', `${label}: delivery profile was ${report.deliveryProfile}`);
+      check(report.width === width && report.height === height, `${label}: encoder reported ${report.width}x${report.height}`);
+
+      // 2 s hold, 9 dissolve frames (0.3 s), 2 s hold, at 30 fps.
+      const decoded = await cdp.evaluate(sampleVideo(report.mp4Base64, [1.0, 64 / 30 + 0.001, 3.5]));
+      const [still, dissolve, end] = decoded.samples;
+      check(decoded.width === width && decoded.height === height, `${label}: decoded ${decoded.width}x${decoded.height}`);
+      check(Math.abs(decoded.duration - 129 / 30) < 0.05, `${label}: duration ${decoded.duration.toFixed(3)} s, expected ${(129 / 30).toFixed(3)} s`);
+      check(near(still.rgb, HOME, 12), `${label}: first screen at 1.0 s is ${still.rgb}, expected about ${HOME}`);
+      check(near(dissolve.rgb, MIDPOINT, 20), `${label}: mid-dissolve at ${dissolve.time.toFixed(3)} s is ${dissolve.rgb}, expected about ${MIDPOINT.map(Math.round)}`);
+      check(near(end.rgb, CHECKOUT, 12), `${label}: second screen at 3.5 s is ${end.rgb}, expected about ${CHECKOUT}`);
+      if (process.env.PROTOVID_ENCODER_OUTPUT_DIR) {
+        fs.mkdirSync(process.env.PROTOVID_ENCODER_OUTPUT_DIR, { recursive: true });
+        fs.writeFileSync(path.join(process.env.PROTOVID_ENCODER_OUTPUT_DIR, `encoder-${label}.mp4`), Buffer.from(report.mp4Base64, 'base64'));
+      }
+      console.log(`${label}: ${report.encoder} encoder, ${decoded.width}x${decoded.height}, ${decoded.duration.toFixed(2)} s, `
+        + `${Math.round(report.mp4Base64.length * 0.75 / 1024)} KB, encoded in ${report.encodeMs} ms `
+        + `(frame: secure=${report.isSecureContext}, had VideoEncoder=${report.hadVideoEncoder})`);
     }
-    check(!report.blockedRequests, `${label}: tried to reach ${report.blockedRequests}`);
-    check(report.isSecureContext === false, `${label}: the test frame was a secure context, so it does not match Figma`);
-    check(report.webmAvailable === false, `${label}: WebM was offered without WebCodecs`);
-    check(report.encoder === 'wasm', `${label}: encoder was ${report.encoder} (${report.encoderFallbackReason || 'no reason'}), expected wasm`);
-    check(report.deliveryProfile === 'requested', `${label}: delivery profile was ${report.deliveryProfile}`);
-    check(report.width === width && report.height === height, `${label}: encoder reported ${report.width}x${report.height}`);
-
-    // 2 s hold, 9 dissolve frames (0.3 s), 2 s hold, at 30 fps.
-    const decoded = await cdp.evaluate(sampleVideo(report.mp4Base64, [1.0, 64 / 30 + 0.001, 3.5]));
-    const [still, dissolve, end] = decoded.samples;
-    check(decoded.width === width && decoded.height === height, `${label}: decoded ${decoded.width}x${decoded.height}`);
-    check(Math.abs(decoded.duration - 129 / 30) < 0.05, `${label}: duration ${decoded.duration.toFixed(3)} s, expected ${(129 / 30).toFixed(3)} s`);
-    check(near(still.rgb, HOME, 12), `${label}: first screen at 1.0 s is ${still.rgb}, expected about ${HOME}`);
-    check(near(dissolve.rgb, MIDPOINT, 20), `${label}: mid-dissolve at ${dissolve.time.toFixed(3)} s is ${dissolve.rgb}, expected about ${MIDPOINT.map(Math.round)}`);
-    check(near(end.rgb, CHECKOUT, 12), `${label}: second screen at 3.5 s is ${end.rgb}, expected about ${CHECKOUT}`);
-    if (process.env.PROTOVID_ENCODER_OUTPUT_DIR) {
-      fs.writeFileSync(path.join(process.env.PROTOVID_ENCODER_OUTPUT_DIR, `encoder-${label}.mp4`), Buffer.from(report.mp4Base64, 'base64'));
+    cdp.socket.close();
+    if (failures.length) {
+      console.error(`Encoder validation failed:\n- ${failures.join('\n- ')}`);
+    } else {
+      console.log('Encoder validation passed: MP4s made without WebCodecs keep their resolution and transitions.');
+      exitCode = 0;
     }
-    console.log(`${label}: ${report.encoder} encoder, ${decoded.width}x${decoded.height}, ${decoded.duration.toFixed(2)} s, `
-      + `${Math.round(report.mp4Base64.length * 0.75 / 1024)} KB, encoded in ${report.encodeMs} ms `
-      + `(frame: secure=${report.isSecureContext}, had VideoEncoder=${report.hadVideoEncoder})`);
-  }
-  cdp.socket.close();
-  if (failures.length) {
-    console.error(`Encoder validation failed:\n- ${failures.join('\n- ')}`);
-  } else {
-    console.log('Encoder validation passed: MP4s made without WebCodecs keep their resolution and transitions.');
-    exitCode = 0;
-  }
+  })()]);
 } catch (error) {
   console.error(`Encoder validation could not run: ${error.stack || error.message}`);
 } finally {

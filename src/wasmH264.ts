@@ -62,14 +62,20 @@ export async function createWasmH264Session(width: number, height: number, fps: 
   if (width % 2 || height % 2) throw new Error('H.264 frame size must be even');
   const encoder = await (await loadModule()).createH264MP4Encoder();
   const outputFilename = `protovid-${Date.now()}-${outputCounter++}.mp4`;
-  encoder.width = width;
-  encoder.height = height;
-  encoder.frameRate = fps;
-  encoder.speed = SPEED;
-  encoder.quantizationParameter = QUANTIZATION;
-  encoder.groupOfPictures = KEYFRAME_INTERVAL;
-  encoder.outputFilename = outputFilename;
-  encoder.initialize();
+  try {
+    encoder.width = width;
+    encoder.height = height;
+    encoder.frameRate = fps;
+    encoder.speed = SPEED;
+    encoder.quantizationParameter = QUANTIZATION;
+    encoder.groupOfPictures = KEYFRAME_INTERVAL;
+    encoder.outputFilename = outputFilename;
+    encoder.initialize();
+  } catch (error) {
+    // No session is returned, so free the encoder here.
+    try { encoder.delete(); } catch (_deleteError) { /* keep the original error */ }
+    throw error;
+  }
 
   let disposed = false;
   return {

@@ -1,9 +1,13 @@
 # ProtoVid 1.3.32
 
+Most people are updating from 1.3.29, so these notes include the 1.3.31 changes too. New in 1.3.32:
+
 **Videos at the quality you chose**
 - 1080p and 4K MP4s now come out at 1080p and 4K, with your prototype's transitions. Until now, most MP4s made in Figma came out at 720p or smaller, without transitions, even when you picked 1080p or 4K.
 - WebM appears only where Figma can make it. If you last exported WebM, ProtoVid now opens with MP4 selected.
 - If ProtoVid ever has to send a smaller copy, it says what size you got and that transitions are missing.
+
+Also in this update, from 1.3.31:
 
 **Checkout you can trust**
 - If you pay and close the plugin, ProtoVid unlocks your purchase the next time you open it.

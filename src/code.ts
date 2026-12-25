@@ -1331,6 +1331,7 @@ async function handleEncodingComplete(
     attempt_id: exportId,
     project_id: getOpaqueProjectId(),
     resolution: currentSettings.resolution,
+    format: currentSettings.format ?? null,
     isPremium,
     frameCount: output.frameCount ?? currentSettings.frameCount ?? null,
     usedSafeRetry,

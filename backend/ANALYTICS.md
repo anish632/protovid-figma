@@ -68,7 +68,10 @@ For branching prototypes, `prototype_path_auto_selected` means ProtoVid chose
 the recommended valid route so the user can export immediately; an explicit
 `prototype_path_selected` still records a user-chosen alternate route.
 
-- `export_completed` is only for a successfully produced, valid MP4. Failed
+- `export_completed` is only for a successfully produced, valid file. It was
+  meant for MP4s, but the plugin has always sent it for GIF and WebM exports
+  too. From 1.3.32 it carries `format` (`mp4`, `webm` or `gif`): filter on
+  `format = 'mp4'` for MP4-only metrics. Earlier rows have no format. Failed
   attempts use `export_failed`; `export` remains a legacy compatibility event.
 - `checkout_created` is server-side and means Stripe returned a Checkout
   Session. It is the correct denominator for checkout-open and payment rates.
@@ -288,12 +291,14 @@ encoder that runs in the plugin window. New metadata on `export_completed`:
 
 | Field | Meaning |
 | --- | --- |
-| `encoder` | `webcodecs` (browser encoder), `wasm` (bundled encoder, the usual one in Figma), `server` (720p, no transitions) or `gif` |
+| `format` | `mp4`, `webm` or `gif`. `export_completed` has always been sent for every format; use `format = 'mp4'` for MP4-only metrics |
+| `encoder` | For MP4: `webcodecs` (browser encoder), `wasm` (bundled encoder, the usual one in Figma) or `server` (720p, no transitions). WebM is `webcodecs`; GIF is `gif` |
 | `encoder_fallback_reason` | Only when `encoder` is `server`: why each browser encoder was skipped, such as `webcodecs: unavailable; wasm: <error>`, or `forced` for the safe retry |
 
 Breaks in comparability with 1.3.31 and earlier:
 
 - **`delivery_profile: fallback` drops sharply.** It now means the server route or a reduced-size retry, which should be rare; before, it was most exports made in Figma.
-- **`output_width` and `output_height` rise** to the selected resolution for HD and 4K exports, and **`payload_bytes`, `upload_duration_ms` and `transcode_duration_ms` are null** for exports that never reached the server.
+- **`output_width` and `output_height` rise** to the selected resolution for HD and 4K exports.
+- **`payload_bytes`, `upload_duration_ms` and `transcode_duration_ms` describe the attempt that made the file.** They are null whenever the final file was made in the plugin (`encoder` is not `server`), including after a server attempt failed and a safe retry (`usedSafeRetry: true`) succeeded in the plugin. Use `encoder` for the route that produced the file, not these fields.
 - **WebM exports should all but stop.** The format is hidden when the window has no WebCodecs, and a saved WebM choice opens as MP4, so the near-total WebM failure rate in 1.3.31 and earlier ends.
 
