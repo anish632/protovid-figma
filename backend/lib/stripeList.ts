@@ -6,16 +6,19 @@ interface AutoPagingList<T> {
   autoPagingEach(onItem: (item: T) => boolean | void | Promise<boolean | void>): Promise<void>;
 }
 
-/** Calls `onItem` for every item, one page at a time, keeping nothing. */
-export async function forEachStripe<T>(list: AutoPagingList<T>, onItem: (item: T) => void): Promise<void> {
-  await list.autoPagingEach(item => {
-    onItem(item);
+/**
+ * Calls `onItem` for every item, one page at a time, keeping nothing. An
+ * async `onItem` is awaited before the next item, and its errors propagate.
+ */
+export async function forEachStripe<T>(list: AutoPagingList<T>, onItem: (item: T) => void | Promise<void>): Promise<void> {
+  await list.autoPagingEach(async item => {
+    await onItem(item);
   });
 }
 
 /** Every item as an array. Prefer forEachStripe when totals are enough. */
 export async function listAllStripe<T>(list: AutoPagingList<T>): Promise<T[]> {
   const items: T[] = [];
-  await forEachStripe(list, item => items.push(item));
+  await forEachStripe(list, item => { items.push(item); });
   return items;
 }

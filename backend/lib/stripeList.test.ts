@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listAllStripe } from './stripeList';
+import { forEachStripe, listAllStripe } from './stripeList';
 
 function fakeList(count: number) {
   return {
@@ -20,6 +20,19 @@ test('collects every item, past the 10,000 that autoPagingToArray allows', async
 
 test('returns an empty list for an empty account', async () => {
   assert.deepEqual(await listAllStripe(fakeList(0)), []);
+});
+
+test('waits for async callbacks and passes on their errors', async () => {
+  const seen: number[] = [];
+  await forEachStripe(fakeList(3), async item => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    seen.push(item);
+  });
+  assert.deepEqual(seen, [0, 1, 2]);
+  await assert.rejects(
+    forEachStripe(fakeList(3), async item => { if (item === 1) throw new Error('boom'); }),
+    /boom/,
+  );
 });
 
 // Every autoPagingToArray call must pass a literal limit of at most 10,000.
