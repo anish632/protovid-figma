@@ -311,6 +311,8 @@ export function ResolutionSelector({ options, value, onChange }: ResolutionSelec
 interface FormatSelectorProps {
   value: ExportFormat;
   onChange: (value: ExportFormat) => void;
+  /** False inside Figma: WebM needs WebCodecs, which plugin windows lack. */
+  webmAvailable?: boolean;
 }
 
 const FORMAT_OPTIONS: Array<{
@@ -323,12 +325,12 @@ const FORMAT_OPTIONS: Array<{
   { value: 'gif', label: 'GIF', helper: 'Looping embeds' },
 ];
 
-export function FormatSelector({ value, onChange }: FormatSelectorProps) {
+export function FormatSelector({ value, onChange, webmAvailable = true }: FormatSelectorProps) {
   return (
     <fieldset class="format-control">
       <legend>Format</legend>
       <div class="format-options" role="radiogroup" aria-label="Export format">
-        {FORMAT_OPTIONS.map(option => (
+        {FORMAT_OPTIONS.filter(option => webmAvailable || option.value !== 'webm').map(option => (
           <button
             type="button"
             role="radio"

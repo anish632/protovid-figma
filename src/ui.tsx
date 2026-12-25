@@ -1,7 +1,7 @@
 // ProtoVid - Plugin UI (runs in iframe)
 import { h, render } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { encodeVideo, type EncodeTelemetryEvent } from './encoder';
+import { encodeVideo, isWebMExportAvailable, probeWebMExportSupport, type EncodeTelemetryEvent } from './encoder';
 import { encodeShareHeaderValue } from './shareHeaderValue';
 import {
   isValidAccountEmail,
@@ -85,6 +85,9 @@ import { PLUGIN_VERSION } from './version';
 import { useCheckoutFlow } from './ui/useCheckoutFlow';
 
 const SETUP_IDLE_CHECKPOINT_SECONDS = [30, 120];
+// Figma's plugin window has no WebCodecs, so WebM cannot be made there.
+// Refined once the VP9/VP8 check in App finishes.
+let webmAvailable = isWebMExportAvailable();
 
 function App() {
   const [state, setState] = useState<AppState>({
@@ -142,6 +145,7 @@ function App() {
     outputWidth: null,
     outputHeight: null,
     deliveryProfile: null,
+    outputEncoder: null,
     fileSizeBytes: null,
     exportStartedAt: null,
     downloadStarted: false,
@@ -150,6 +154,20 @@ function App() {
     flowAnalysis: null,
     savedExport: null,
   });
+  const [webmSupported, setWebmSupported] = useState(webmAvailable);
+  useEffect(() => {
+    // WebCodecs can exist without a VP9 or VP8 encoder: hide WebM then too,
+    // and move a WebM choice to MP4.
+    void probeWebMExportSupport().then(supported => {
+      webmAvailable = supported;
+      setWebmSupported(supported);
+      if (!supported) {
+        setState(prev => prev.settings.format === 'webm'
+          ? { ...prev, settings: { ...prev.settings, format: 'mp4' } }
+          : prev);
+      }
+    });
+  }, []);
 
   // Email is collected just-in-time at checkout (not before the first export).
   const [needEmail, setNeedEmail] = useState(false);
@@ -298,7 +316,13 @@ function App() {
             pathSelectionRequired: msg.data.pathSelectionRequired === true,
             pathEnumerationTruncated: msg.data.pathEnumerationTruncated === true,
             selectedPathId: savedPathId || msg.data.selectedPathId || msg.data.defaultPathId || initPaths[0]?.id || '',
-            settings: savedExport?.settings ? { ...prev.settings, ...savedExport.settings } : prev.settings,
+            settings: savedExport?.settings
+              ? {
+                  ...prev.settings,
+                  ...savedExport.settings,
+                  format: savedExport.settings.format === 'webm' && !webmAvailable ? 'mp4' : savedExport.settings.format,
+                }
+              : prev.settings,
             savedExport,
             ...deriveEntitlementState(msg.data.entitlement || null),
             anonymousId: typeof msg.data.anonymousId === 'string' ? msg.data.anonymousId : prev.anonymousId,
@@ -537,6 +561,7 @@ function App() {
               outputWidth: result.width,
               outputHeight: result.height,
               deliveryProfile: result.deliveryProfile,
+              outputEncoder: result.encoder,
               fileSizeBytes: result.fileSizeBytes,
               downloadStarted: false,
             }));
@@ -551,6 +576,8 @@ function App() {
                   outputWidth: result.width,
                   outputHeight: result.height,
                   deliveryProfile: result.deliveryProfile,
+                  encoder: result.encoder,
+                  encoderFallbackReason: result.encoderFallbackReason,
                   frameCount: exportFrameCount,
                   exportId: exportAttemptId,
                   payloadBytes: result.payloadBytes ?? null,
@@ -647,6 +674,7 @@ function App() {
                 outputWidth: result.width,
                 outputHeight: result.height,
                 deliveryProfile: result.deliveryProfile,
+                outputEncoder: result.encoder,
                 fileSizeBytes: result.fileSizeBytes,
                 downloadStarted: false,
               }));
@@ -661,6 +689,8 @@ function App() {
                   outputWidth: result.width,
                     outputHeight: result.height,
                     deliveryProfile: result.deliveryProfile,
+                    encoder: result.encoder,
+                    encoderFallbackReason: result.encoderFallbackReason,
                     frameCount: exportFrameCount,
                     exportId: exportAttemptId,
                     payloadBytes: result.payloadBytes ?? null,
@@ -1194,6 +1224,7 @@ function App() {
       outputWidth: null,
       outputHeight: null,
       deliveryProfile: null,
+      outputEncoder: null,
       fileSizeBytes: null,
       exportStartedAt: Date.now(),
       downloadStarted: false,
@@ -1668,6 +1699,7 @@ function App() {
       outputWidth: null,
       outputHeight: null,
       deliveryProfile: null,
+      outputEncoder: null,
       fileSizeBytes: null,
       activeExportAttemptId: null,
       exportStartedAt: null,
@@ -2302,6 +2334,7 @@ function App() {
                 <FormatSelector
                   value={state.settings.format}
                   onChange={handleFormatChange}
+                  webmAvailable={webmSupported}
                 />
                 <ExportSummary summary={summaryCopy} />
                 <TrustRow />
@@ -2395,8 +2428,8 @@ function App() {
             {state.deliveryProfile === 'fallback' && (
               <InlineNotice tone={state.isPremium && state.settings.resolution !== '720p' ? 'warning' : 'info'}>
                 {state.isPremium && state.settings.resolution !== '720p'
-                  ? `Your selected ${state.settings.resolution} encoder was unavailable, so this compatibility preview was delivered at ${state.outputWidth && state.outputHeight ? `${state.outputWidth} × ${state.outputHeight}` : 'a lower resolution'}. Try again for the selected quality.`
-                  : 'Delivered with a safer compatibility profile. Your selected quality remains unchanged for the next export.'}
+                  ? `ProtoVid couldn't make a ${state.settings.resolution} video in this window, so this copy is ${state.outputWidth && state.outputHeight ? `${state.outputWidth} × ${state.outputHeight}` : 'smaller'} and has no transitions. Export again to retry ${state.settings.resolution}.`
+                  : `This copy is ${state.outputWidth && state.outputHeight ? `${state.outputWidth} × ${state.outputHeight}` : 'smaller than usual'} without transitions, because the full-quality encoder couldn't run here. Export again to retry.`}
               </InlineNotice>
             )}
             {checkoutFeedback && (

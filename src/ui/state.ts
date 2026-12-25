@@ -1,6 +1,7 @@
 // Shape of the plugin UI's state, and the checkout identifiers it uses.
 import type { EntitlementResponse } from '../entitlement';
 import type { ExportFormat, Resolution } from '../uiModel';
+import type { ExportEncoder } from '../encoder';
 import type { PROJECT_PASS, STUDIO } from '../../backend/lib/planCatalog';
 
 export interface AppState {
@@ -59,6 +60,7 @@ export interface AppState {
   outputWidth: number | null;
   outputHeight: number | null;
   deliveryProfile: 'requested' | 'fallback' | null;
+  outputEncoder: ExportEncoder | null;
   fileSizeBytes: number | null;
   exportStartedAt: number | null;
   downloadStarted: boolean;

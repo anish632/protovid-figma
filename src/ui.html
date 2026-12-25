@@ -773,7 +773,9 @@
 
     .format-options {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      /* One equal column per format: WebM is hidden where it can't be made. */
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
       gap: 6px;
       margin-top: 6px;
     }
