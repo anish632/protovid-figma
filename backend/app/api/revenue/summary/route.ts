@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { neon } from '@neondatabase/serverless';
 import { getRefundedAmountCents, summarizeChargeRevenue, subscriptionMonthlyRevenueCents } from '@/lib/revenue';
+import { listAllStripe } from '@/lib/stripeList';
 
 function getDB() {
   if (!process.env.NEON_DATABASE_URL) {
@@ -54,12 +55,12 @@ export async function GET(request: NextRequest) {
       dbEvents,
       recentEvents
     ] = await Promise.all([
-      stripe.customers.list({ limit: 100 }).autoPagingToArray({ limit: 100_000 }),
-      stripe.subscriptions.list({ status: 'all', limit: 100 }).autoPagingToArray({ limit: 100_000 }),
+      listAllStripe(stripe.customers.list({ limit: 100 })),
+      listAllStripe(stripe.subscriptions.list({ status: 'all', limit: 100 })),
       // Revenue is an all-time metric. Auto-pagination prevents the 101st
       // charge from silently disappearing from the calculation.
-      stripe.charges.list({ limit: 100 }).autoPagingToArray({ limit: 10_000 }),
-      stripe.invoices.list({ limit: 100 }).autoPagingToArray({ limit: 100_000 }),
+      listAllStripe(stripe.charges.list({ limit: 100 })),
+      listAllStripe(stripe.invoices.list({ limit: 100 })),
       sql`SELECT COUNT(*) as count FROM protovid_subscriptions`,
       sql`SELECT COUNT(*) as count FROM protovid_events WHERE event_type = 'payment_confirmed'`,
       sql`
